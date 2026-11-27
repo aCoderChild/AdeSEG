@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 AUTHOR = ROOT / 'external/CMSA-Net/cmsa_project'
 REVISION = '4e4602e93211b5d0006a8a7415e8477de413b79d'
 sys.path.insert(0, str(ROOT))
+from adeseg.device import resolve_device
 from datasets.video import load_manifest, assert_disjoint_videos
 from evaluation.segmentation import calculate_scores
 from datasets.io import load_label_mask
@@ -88,6 +89,7 @@ def author_dataset(videos, normalization='released'):
 
 
 def run(args):
+    args.device = resolve_device(args.device)
     if args.output.exists():
         raise FileExistsError(f'Output directory already exists: {args.output}')
     if not args.checkpoint.is_file():
@@ -170,7 +172,7 @@ def main():
     p.add_argument('--checkpoint', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--manifest', type=Path, default=ROOT / 'data/polypgen_sequence.jsonl')
-    p.add_argument('--device', choices=('cpu', 'mps', 'cuda'), default='cpu')
+    p.add_argument('--device', choices=('auto', 'cpu', 'mps', 'cuda'), default='auto')
     p.add_argument('--normalization', choices=('channel', 'released'), default='released',
                    help='Use released column-wise preprocessing (default) or corrected channel-wise normalization.')
     p.add_argument('--sequence', action='append')

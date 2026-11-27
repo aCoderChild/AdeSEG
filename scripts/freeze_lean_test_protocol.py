@@ -22,7 +22,8 @@ LOCK_FORMAT = "adeseg_lean_fusion_test_lock_v1"
 
 def verify_test_lock(lock_path, *, image_manifest, prompt_manifest,
                      backbone_sha256, source_head, arm, input_mode,
-                     fusion_sha256=None, initialization_mode="mask_reprompt"):
+                     fusion_sha256=None, initialization_mode="mask_reprompt",
+                     automatic_tamp_anchors=False):
     if arm not in ("native", "identity", "fusion"):
         raise ValueError("Invalid held-out arm")
     lock = json.loads(Path(lock_path).resolve(strict=True).read_text("utf8"))
@@ -35,7 +36,8 @@ def verify_test_lock(lock_path, *, image_manifest, prompt_manifest,
         "initialization_mode": initialization_mode,
     }
     if (not isinstance(lock, dict)
-            or any(lock.get(k) != v for k, v in required.items())):
+            or any(lock.get(k) != v for k, v in required.items())
+            or lock.get("automatic_tamp_anchors", False) != automatic_tamp_anchors):
         raise ValueError(
             "TEST lock mismatches source commit, images, prompts, or backbone")
     selected_mode = lock.get("selected_fusion_input_mode")
@@ -76,11 +78,23 @@ def freeze_test_protocol(*, dev_score, dev_candidate_receipt,
             or candidate.get("split") != "dev"
             or candidate.get("format") != "adeseg_lean_memory_fusion_video_v3"):
         raise ValueError("DEV scorer and selected fusion receipt mismatch")
+    scored_run = scores.get("run_provenance", {}).get(selected_run_name)
+    if (not isinstance(scored_run, dict)
+            or scored_run.get("arm") != "fusion"
+            or scored_run.get("receipt_sha256") != file_sha256(candidate_path)
+            or scored_run.get("fusion_checkpoint_sha256") != candidate.get("fusion_checkpoint_sha256")
+            or scores.get("provenance", {}).get("split") != "dev"):
+        raise ValueError("Selected DEV checkpoint is not the exact scored fusion run")
     selected_mode = candidate.get("fusion_input_mode")
     init_mode = candidate.get("initialization_mode", "mask_reprompt")
     if (init_mode not in ("direct_prompt", "mask_reprompt")
             or scores.get("initialization_mode", "mask_reprompt") != init_mode):
         raise ValueError("DEV initialization mode differs between score and candidate")
+    automatic_tamp_anchors = candidate.get("automatic_tamp_anchors", False)
+    if (scores.get("automatic_tamp_anchors", False) != automatic_tamp_anchors
+            or candidate.get("automatic_tamp_anchor_sha256")
+            != scores.get("automatic_tamp_anchor_sha256")):
+        raise ValueError("DEV automatic TAMP anchor policy differs between score and candidate")
     if (scores.get("run_input_modes", {}).get(selected_run_name) != selected_mode
             or not isinstance(selected_mode, str)):
         raise ValueError("Chosen DEV fusion input mode is not in paired score")
@@ -119,6 +133,7 @@ def freeze_test_protocol(*, dev_score, dev_candidate_receipt,
         "selected_dev_run_name": selected_run_name,
         "selected_fusion_input_mode": selected_mode,
         "initialization_mode": init_mode,
+        "automatic_tamp_anchors": automatic_tamp_anchors,
         "selected_fusion_checkpoint_sha256": candidate[
             "fusion_checkpoint_sha256"],
         "backbone_sha256": file_sha256(backbone),

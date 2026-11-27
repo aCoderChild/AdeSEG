@@ -64,7 +64,8 @@ def verified_prediction(folder, sequence, frame, record):
     return array > 0
 
 
-def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, seed=20261120):
+def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000,
+               seed=20261120, allow_runner_receipt_metadata_drift=False):
     """Create paired per-video/per-frame Dice and IoU; no model inference."""
     manifest = Path(manifest).resolve(strict=True)
     if len(arms) < 2 or baseline not in arms:
@@ -79,8 +80,11 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
     reference = runs[baseline]
     if reference.get("arm") != "native":
         raise ValueError("The reference run must be native Lean-SAM2")
-    if "identity" in runs and runs["identity"].get("arm") != "identity":
-        raise ValueError("Identity control receipt must be an identity run")
+    identity_names = [name for name, run in runs.items()
+                      if run.get("arm") == "identity"]
+    if len(identity_names) > 1:
+        raise ValueError("Only one zero-residual identity run may be scored")
+    identity_name = identity_names[0] if identity_names else None
     keys = ("track", "split", "label_id", "manifest_sha256",
             "initialization_mode", "prompt_manifest_sha256", "backbone_sha256",
             "lean_source_revision", "runtime_signature")
@@ -93,6 +97,7 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
     if (not isinstance(reference.get("runtime_signature"), dict)
             or set(reference["runtime_signature"]) != signature_keys):
         raise ValueError("Missing or incomplete execution provenance")
+    runtime_signature_differences = {}
     if reference.get("split") == "test":
         lock = reference.get("test_lock_sha256")
         if (not isinstance(lock, str) or len(lock) != 64
@@ -102,16 +107,54 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
                for run in runs.values()):
             raise ValueError("Held-out arms were evaluated under different TEST locks")
     for name, data in runs.items():
+        if (data.get("automatic_tamp_anchors", False)
+                != reference.get("automatic_tamp_anchors", False)
+                or data.get("automatic_tamp_anchor_sha256")
+                != reference.get("automatic_tamp_anchor_sha256")):
+            raise ValueError("Mixed automatic TAMP anchor policies across compared arms")
         if bool(data.get("dump_tamp_indices", False)) != bool(
                 reference.get("dump_tamp_indices", False)):
             raise ValueError(
                 "Mixed TAMP token-dump instrumentation across compared arms")
-        if any(data.get(k) != reference.get(k) for k in keys):
-            raise ValueError(f"Run {name} has unmatched backbone, split, dataset or prompts")
+        unmatched = [k for k in keys if data.get(k) != reference.get(k)]
+        if unmatched:
+            only_runtime = unmatched == ["runtime_signature"]
+            candidate_signature = data.get("runtime_signature")
+            if not (allow_runner_receipt_metadata_drift and only_runtime
+                    and isinstance(candidate_signature, dict)
+                    and set(candidate_signature) == signature_keys
+                    and all(candidate_signature[k] == reference["runtime_signature"][k]
+                            for k in signature_keys - {"adeseg_head", "runner_sha256"})):
+                raise ValueError(f"Run {name} has unmatched backbone, split, dataset or prompts")
+            runtime_signature_differences[name] = {
+                key: {
+                    "reference": reference["runtime_signature"][key],
+                    "candidate": candidate_signature[key],
+                }
+                for key in ("adeseg_head", "runner_sha256")
+                if candidate_signature[key] != reference["runtime_signature"][key]
+            }
         if set(data.get("sequences", {})) != set(reference.get("sequences", {})):
             raise ValueError(f"Run {name} omitted sequences")
-        if name != baseline and data.get("arm") == "native" and reference.get("arm") == "native":
+        if name != baseline and data.get("arm") == "native":
             raise ValueError("Candidate was not run with a module enabled")
+    fusion_runs = [(name, data) for name, data in runs.items()
+                   if data.get("arm") == "fusion"]
+    training_keys = (
+        "fusion_train_manifest_sha256", "fusion_training_protocol",
+        "fusion_teacher_target_policy", "fusion_teacher_presence_mode",
+        "fusion_capture_initialization_mode", "fusion_split_file_sha256",
+        "fusion_capture_source_sha256",
+    )
+    if fusion_runs:
+        for name, data in fusion_runs:
+            if any(not isinstance(data.get(key), str) or not data[key]
+                   for key in training_keys):
+                raise ValueError(f"Run {name} lacks complete fusion training provenance")
+        reference_training = tuple(fusion_runs[0][1].get(key) for key in training_keys)
+        if any(tuple(data.get(key) for key in training_keys) != reference_training
+               for _, data in fusion_runs[1:]):
+            raise ValueError("Fusion arms were trained on different captures or objectives")
     # The inference manifest is IMAGE-ONLY by construction and cannot be
     # byte-identical to the annotation-bearing evaluation manifest. Match
     # source images and exact frame IDs instead; seal evaluation GT separately.
@@ -189,7 +232,7 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
             if not isinstance(snapshots, list):
                 raise ValueError(f"Missing frame-level memory audit: {video}:{name}")
             frame_budget[name] = snapshots
-        if "identity" in records and records["identity"]["resident_memory"] != (
+        if identity_name is not None and records[identity_name]["resident_memory"] != (
                 records[baseline]["resident_memory"]):
             raise RuntimeError(f"Native/identity retained memory mismatch: {video}")
         prompt_fields = ("prompt_frame_index", "prompt_mask_sha256",
@@ -236,7 +279,7 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
                 raise ValueError(f"Frame memory audit order/schema invalid: {video}:{name}")
             if snapshots[-1]["memory"] != records[name]["resident_memory"]:
                 raise ValueError(f"Final resident-memory audit mismatch: {video}:{name}")
-        if "identity" in records and frame_budget["identity"] != frame_budget[baseline]:
+        if identity_name is not None and frame_budget[identity_name] != frame_budget[baseline]:
             raise RuntimeError(f"Native/identity temporal-memory mismatch: {video}")
         # The source frame providing the initial automatic prompt must also
         # match the labeled evaluation manifest, not only the post-prompt frames.
@@ -273,11 +316,11 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
                 }
                 video_metrics[name].append(item)
                 scores[name] = item
-            if "identity" in runs and reference.get("arm") == "native":
+            if identity_name is not None:
                 if (records[baseline]["predictions"][position]["prediction_sha256"]
-                        != records["identity"]["predictions"][position]["prediction_sha256"]
+                        != records[identity_name]["predictions"][position]["prediction_sha256"]
                         or records[baseline]["predictions"][position]["logits_sha256"]
-                        != records["identity"]["predictions"][position]["logits_sha256"]):
+                        != records[identity_name]["predictions"][position]["logits_sha256"]):
                     raise RuntimeError(f"Zero-residual identity diverged at {video}:{frame.frame_index}")
             per_frame.append({
                 "video_id": video, "frame_index": frame.frame_index,
@@ -330,7 +373,7 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
             per_video[v][baseline]["mean_present_dice"] for v in eligible
         ])
         ci = None
-        if len(paired):
+        if len(paired) >= 2:
             sampled = rng.integers(0, len(paired), size=(bootstrap, len(paired)))
             ci = np.quantile(
                 paired[sampled].mean(axis=1), (0.025, 0.975)).tolist()
@@ -449,7 +492,26 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
         "run_input_modes": {
             name: value.get("fusion_input_mode", "full") for name, value in runs.items()
         },
+        "run_provenance": {
+            name: {
+                "receipt_sha256": sha(roots[name] / "receipt.json"),
+                "arm": value.get("arm"),
+                "fusion_checkpoint_sha256": value.get("fusion_checkpoint_sha256"),
+                "fusion_train_manifest_sha256": value.get("fusion_train_manifest_sha256"),
+                "fusion_training_protocol": value.get("fusion_training_protocol"),
+                "fusion_teacher_target_policy": value.get("fusion_teacher_target_policy"),
+                "fusion_teacher_presence_mode": value.get("fusion_teacher_presence_mode"),
+                "fusion_capture_initialization_mode": value.get("fusion_capture_initialization_mode"),
+                "fusion_split_file_sha256": value.get("fusion_split_file_sha256"),
+                "fusion_capture_source_sha256": value.get("fusion_capture_source_sha256"),
+                "fusion_post_training_calibration": value.get(
+                    "fusion_post_training_calibration"),
+            }
+            for name, value in runs.items()
+        },
         "initialization_mode": reference.get("initialization_mode", "mask_reprompt"),
+        "automatic_tamp_anchors": reference.get("automatic_tamp_anchors", False),
+        "automatic_tamp_anchor_sha256": reference.get("automatic_tamp_anchor_sha256"),
         "run_object_presence_gate_modes": {
             name: value.get("fusion_preserve_native_no_object")
             for name, value in runs.items()
@@ -459,7 +521,7 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
         "unpromptable_video_coverage": uncovered_videos,
         "unscored_frames_through_prompt": excluded_pre_prompt_frames,
         "coverage_warning": (
-            "Post-prompt Dice is conditional on successful automatic initialization "
+            "Post-prompt Dice is conditional on successful frozen initialization "
             "and GT-present scored frames. Unpromptable and before/at-prompt "
             "frames are separately counted, NOT imputed as perfect. "
             "Do not compare conditional Dice across different prompt cohorts "
@@ -467,7 +529,10 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
 
         "provenance": {**{k: reference[k] for k in keys},
                        "evaluation_manifest_sha256": evaluation_manifest_sha256,
-                       "evaluation_label_files_sha256": gt_hasher.hexdigest()},
+                       "evaluation_label_files_sha256": gt_hasher.hexdigest(),
+                       "runtime_signature_differences": runtime_signature_differences,
+                       "runner_receipt_metadata_drift_allowed": bool(
+                           allow_runner_receipt_metadata_drift)},
         "per_video": per_video,
         "summary": summary,
         "num_scored_frames": len(per_frame),
@@ -491,7 +556,7 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
                                  values["empty_false_alarms"]))
     lines = [
         "# Lean-SAM2 memory-fusion Dice ablation", "",
-        "| Arm | Patient/video-macro present Dice | Delta vs baseline | Frame-weighted Dice | Empty false alarms |",
+        "| Arm | Sequence-macro present Dice | Delta vs baseline | Frame-weighted Dice | Empty false alarms |",
         "|---|---:|---:|---:|---:|",
     ]
     for name, item in summary.items():
@@ -507,7 +572,7 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
         )
     lines += [
         "",
-        "Automatic initialization / evaluation coverage (all arms share the cohort):",
+        "Frozen initialization / evaluation coverage (all arms share the cohort):",
         f"- Videos initialized: {len(per_video)}/{len(videos)}; "
         f"without initialization: {len(uncovered_videos)}",
         f"- GT-present frames without initialization: {not_initialized_present}; "
@@ -538,7 +603,8 @@ def score_runs(arms, manifest, output, *, baseline="native", bootstrap=10000, se
         "Anchor cosine drift at WRITE is diagnostic only, NOT measured TAMP top-K change.",
         "", "All arms use identical backbone weights, split, input manifest, frozen prompts",
         "and exact source-frame IDs. Results score POST-prompt frames only.",
-        "Confidence intervals are paired sequence-level bootstrap descriptions, not",
+        "Confidence intervals are paired sequence-level bootstrap descriptions; they",
+        "are omitted when fewer than two scored sequences are available. They are not",
         "proof of independent patient generalization or clinical effectiveness.",
     ]
     (output / "report.md").write_text("\n".join(lines) + "\n", "utf8")
@@ -554,6 +620,12 @@ def main(argv=None):
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--bootstrap", type=int, default=10000)
     p.add_argument("--seed", type=int, default=20261120)
+    p.add_argument(
+        "--allow-runner-receipt-metadata-drift",
+        action="store_true",
+        help=("Allow only adeseg_head/runner_sha256 differences when all other "
+              "runtime provenance fields match; records differences in output."),
+    )
     a = p.parse_args(argv)
     arms = {}
     for raw in a.run:
@@ -562,7 +634,9 @@ def main(argv=None):
             p.error("Run argument requires unique NAME=/path")
         arms[name] = Path(path)
     result = score_runs(arms, a.manifest, a.output, baseline=a.baseline,
-                        bootstrap=a.bootstrap, seed=a.seed)
+                        bootstrap=a.bootstrap, seed=a.seed,
+                        allow_runner_receipt_metadata_drift=(
+                            a.allow_runner_receipt_metadata_drift))
     print((a.output / "report.md").read_text("utf8"))
 
 

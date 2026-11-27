@@ -1,4 +1,5 @@
 """Statistical comparisons must not silently drop unmatched sequences."""
+import math
 import pytest
 from evaluation.statistics import paired_wilcoxon
 
@@ -12,3 +13,9 @@ def test_equal_sequences_are_valid():
                              {"seq1": 0.5, "seq2": 0.6})
     assert result["n"] == 2
     assert result["p"] == 1.0
+
+
+@pytest.mark.parametrize("left,right", [({}, {}), ({"seq1": 0.5}, {"seq1": 0.7})])
+def test_insufficient_pairs_do_not_report_a_valid_p_value(left, right):
+    result = paired_wilcoxon(left, right)
+    assert math.isnan(result["p"])

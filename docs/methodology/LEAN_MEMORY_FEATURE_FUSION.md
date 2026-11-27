@@ -11,13 +11,8 @@ reports/prior_MODEL_ARCHITECTURE.md, reports/prior_ARCHITECTURE.md,
 reports/prior_CONTRIBUTIONS.md, and reports/REPORT_FRAMEWORK_2026-11.md.
 The backup is a reference; do not merge it into main to recover this work.
 
-Distinguish three separate mechanisms:
-
-- RMFA: learned early/deep feature aggregation changes current mask logits,
-  optionally forwarding *refined masks* to the unchanged memory encoder.
-- Pooled-anchor scoring: changes token importance rankings; no new memory content.
-- This experiment: changes the native **64-channel memory feature vectors**,
-  without increasing their number or changing their positional encodings.
+Feature fusion enriches the native **64-channel memory feature vectors** while
+preserving their token count and positional encodings.
 
 The historical 0.742071 Dice Lean result did NOT evaluate this fusion.
 
@@ -113,10 +108,6 @@ group splits, seed, and **total measured memory-attention budget**.
 | B0 | Native | Native | Lean reference; inference supported |
 | B1 | Zero-initialized fusion | Native | Identity/parity; inference supported |
 | B2 | **Trained early-FPN fusion** | Native | **Primary hypothesis; requires trained checkpoint** |
-| B3 | Native | Pooled multiscale scoring | Token-ranking-only; NOT live integrated |
-| B4 | Trained early-FPN fusion | Pooled scoring | Interaction; NOT live integrated |
-| R0 | Native + RMFA output-only | Native | Historical separate mask-logit control |
-| R1 | RMFA mask-feedback to native encoder | Native | Historical separate mask-feedback control |
 
 Mechanism ablations for B2:
 (1) learned native-memory-only mixer, parameter-matched as far as possible;
@@ -125,13 +116,6 @@ Mechanism ablations for B2:
 (4) 0.1 vs 0.25 residual bound;
 (5) native no-object gate ON vs OFF;
 (6) conditioning memory preserved vs explicitly enriched.
-
-B3 historical fixed-prompt *scoring-only* results changed 578/578 retained-index records but
-showed essentially no segmentation change (mean Dice ~0.49556 in both arms).
-The historical 4-video RMFA memory-mask-only arm rose from 0.3882 to 0.3979
-patient-macro Dice, with 108/120 rather than 107/120 empty-frame alarms.
-Both records are exploratory, on previously examined sequences. Neither
-is a result for the trained B2 fusion arm; neither proves an improvement from the new module.
 
 ## Verification and promotion gates
 

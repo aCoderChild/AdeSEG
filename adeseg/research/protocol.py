@@ -15,7 +15,9 @@ STAGES_V2 = STAGES + ("ablation", "reproduction")
 def stage_names(spec):
     """Preserve schema-v1 behavior while enabling explicit v2 six-stage runs."""
     return STAGES_V2 if spec["schema_version"] == 2 else STAGES
-TRACKS = ("medsam2_highres", "lean_sam2_aggregation", "reference_baseline")
+# Keep the historical label readable so sealed protocol files remain loadable.
+# New protocol generation uses ``medsam2_native``.
+TRACKS = ("medsam2_native", "medsam2_highres", "lean_sam2_aggregation", "reference_baseline")
 PROMPTS = ("oracle_mask", "oracle_box", "automatic_box", "automatic_mask", "text", "none")
 REQUIRED = {"schema_version", "experiment_id", "track", "dataset", "split",
             "initialization", "checkpoint", "stages"}

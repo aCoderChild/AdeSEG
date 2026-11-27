@@ -13,7 +13,7 @@ from adeseg.research.med_video_contract import (
 from datasets.video import load_manifest
 
 
-def make_contract(tmp_path):
+def make_contract(tmp_path, *, track="medsam2_native"):
     for i in range(3):
         Image.fromarray(np.full((8,8,3), 35, np.uint8)).save(tmp_path/f"{i}.jpg")
         mask = np.full((8,8), 1 if i >= 1 else 0, np.uint8)
@@ -29,7 +29,7 @@ def make_contract(tmp_path):
     prompt=tmp_path/"prompts.jsonl"
     prompt.write_bytes(encode_prompt_records(prompt_records(videos, 1)))
     spec=dict(
-        schema_version=1,experiment_id="test",track="medsam2_highres",
+        schema_version=1,experiment_id="test",track=track,
         dataset={"name":"toy","manifest":{"path":"frames.jsonl","sha256":digest(manifest)}},
         checkpoint={"path":"dummy.pt","sha256":digest(backbone)},split="dev",
         initialization={"source":"oracle_mask","prompt_budget":1},
@@ -49,6 +49,14 @@ def test_valid_contract_and_prompt_plan(tmp_path):
     assert result["label_id"]==1
     assert result["videos"]["v1"][1].frame_index==1
     assert result["prompt_manifest_sha256"]==digest(prompt)
+
+
+def test_legacy_highres_track_remains_loadable(tmp_path):
+    path, _, sha = make_contract(tmp_path, track="medsam2_highres")
+    original_digest = digest(path)
+    result = load_med_video_contract(path, expected_backbone_sha256=sha)
+    assert result["spec"]["track"] == "medsam2_highres"
+    assert result["protocol_sha256"] == original_digest == digest(path)
 
 
 def test_reject_tampered_prompt_manifest(tmp_path):

@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import torch
 
+from adeseg.device import resolve_device
 from datasets.video import load_manifest
 from scripts.run_author_baseline import build_author_predictor, source_identity
 from scripts.run_lean_memory_fusion_ablation import (
@@ -62,6 +63,7 @@ def verify_smoke_outputs(results, *, require_anchor=False):
 
 
 def smoke(args):
+    args.device = resolve_device(args.device)
     if args.split != "dev":
         raise ValueError("Smoke runs are DEV-only and never prove held-out TEST performance")
     manifest = args.manifest.resolve(strict=True)
@@ -90,6 +92,7 @@ def smoke(args):
     video, frames = possible[0]
     repo, revision = source_identity("lean")
     initialization_mode = getattr(args, "initialization_mode", "mask_reprompt")
+    input_mode = getattr(args, "fusion_input_mode", "full")
     arms = ("native", "identity", "fusion") if args.fusion_checkpoint else (
         "native", "identity")
     output.mkdir(parents=True)
@@ -104,7 +107,8 @@ def smoke(args):
             args.fusion_sha256 if arm == "fusion" else None,
             args.checkpoint_sha256,
             args.train_manifest_sha256 if arm == "fusion" else None,
-            args.device, initialization_mode=initialization_mode)
+            args.device, input_mode=(input_mode if arm == "fusion" else "full"),
+            initialization_mode=initialization_mode)
         folder = output / arm / "predictions" / video
         folder.mkdir(parents=True, exist_ok=False)
         if args.device == "cuda":
@@ -112,7 +116,9 @@ def smoke(args):
         try:
             results[arm] = infer_sequence(
                 predictor, frames, prompts[video], folder, adapter,
-                arm, args.device, initialization_mode=initialization_mode)
+                arm, args.device,
+                input_mode=(input_mode if arm == "fusion" else "full"),
+                initialization_mode=initialization_mode)
             if args.device == "cuda":
                 torch.cuda.synchronize()
                 resource[arm] = {"max_memory_allocated_bytes":
@@ -131,6 +137,7 @@ def smoke(args):
         "prompt_sha256": file_sha256(prompt_manifest),
         "device": args.device, "results": checks, "resources": resource,
         "initialization_mode": initialization_mode,
+        "fusion_input_mode": input_mode,
         "warning": (
             "One-video video-propagation contract test only. "
             "No GT was read, and no accuracy, clinical, or runtime "
@@ -148,13 +155,16 @@ def main(argv=None):
     p.add_argument("--checkpoint", type=Path, required=True)
     p.add_argument("--checkpoint-sha256", required=True)
     p.add_argument("--fusion-checkpoint", type=Path)
+    p.add_argument("--fusion-input-mode",
+                   choices=("full", "no_early", "early0_only", "early1_only", "no_mask"),
+                   default="full")
     p.add_argument("--initialization-mode",
                    choices=("direct_prompt", "mask_reprompt"),
                    default="mask_reprompt")
     p.add_argument("--fusion-sha256")
     p.add_argument("--train-manifest-sha256")
     p.add_argument("--require-target-anchors", action="store_true")
-    p.add_argument("--device", choices=("cuda", "cpu", "mps"), default="cuda")
+    p.add_argument("--device", choices=("auto", "cpu", "mps", "cuda"), default="auto")
     p.add_argument("--split", choices=("dev",), default="dev")
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args(argv)

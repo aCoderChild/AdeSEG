@@ -8,8 +8,8 @@ independent scoring, use the
 
 **Status boundary:** the active memory-fusion runner consumes frozen
 automatic initial-mask prompts; it does not yet execute the full
-YOLO/FGPI-to-Lean pipeline. The original RMFA and TTMR designs remain
-separate legacy research tracks, not interventions enabled by that runner.
+YOLO/FGPI-to-Lean pipeline. The integrated evaluation runs separately via
+`scripts.evaluate_fgpi_tamp_video`.
 
 ## Study design
 
@@ -38,25 +38,16 @@ bitwise parity, and an improvement over M3 (not only M0). TAMP retained
 indices are compared using a **complete matched event set** by default;
 partial comparisons are explicitly exploratory.
 
-## Historical proposed FGPI/RMFA/TTMR ablations (not one active runner)
+## FGPI and modified-TAMP evaluation
 
-| Arm | Method | Specific question |
-|---|---|---|
-| A0 | YOLO box only + native prompt encoder | Detection/prompt baseline |
-| A1 | Same box + geometry-selected points | Do extra points alone help? |
-| A2 | Same box + random points (fixed seed) | Does selection add value over chance? |
-| A3 | Same box + FGPI points | Does early-feature token scoring improve initialization? |
-| B0 | Selected prompt + native Lean-SAM2 | Spatial comparison baseline |
-| B1 | B0 + trained RMFA, output-only | Does region-aware residual refinement help? |
-| B2 | B1 + routed masks into future memory | Does feedback help or amplify errors? |
-| C0 | B1 + native Lean memory | Temporal comparison baseline |
-| C1 | B1 + TTMR, same retained-token budget | Does TTMR improve historical token choice? |
-
-The current FGPI video runner is on MedSAM2 Hiera-T; A0/A3 must be rerun on Lean Hiera-B+ (using identical prompt policy) before interpreting their change as an integrated Lean contribution. A1/A2 require separate implementations.
+Evaluate how well box-free FGPI acquires the target and how well Lean-SAM2
+propagates it after the frozen mask seeds TAMP anchors. Record the pinned
+Lean-SAM2 checkpoint and memory-fusion setting. YOLO output may contribute
+independent evidence to the admission score.
 
 ## Primary outcomes
 
-**FGPI:** initialization-frame Dice/IoU, detection coverage and invalid-initialization rate. **RMFA:** GT-present Dice/IoU, boundary F and GT-empty false alarms. **TTMR:** late-frame Dice, temporal IoU, propagation failures and cost (retained tokens, inference time and memory use).
+**FGPI** measures initialization-frame Dice/IoU, acquisition coverage and invalid-initialization rate. The modified-TAMP route measures late-frame Dice, temporal IoU, propagation failures and cost (retained tokens, inference time and memory use).
 
 Report both frame-weighted and equal-video means, including exclusions and the distribution of per-video effects. For uncertainty, resample verified independent source groups instead of correlated frames.
 
@@ -64,12 +55,10 @@ Report both frame-weighted and equal-video means, including exclusions and the d
 
 1. Check Git revision, all submodule revisions, exact model config and checkpoint hashes.
 2. Validate the contiguous video manifest and label-mask geometry.
-3. Export YOLO detections once, keep their original-image coordinates and freeze detector outputs across all prompt ablations.
-4. Run `python -m pytest -q tests`; prioritize `tests/test_fgpi_entrypoint.py`, `tests/test_fgpi_video.py`, `tests/test_fgpi_target_anchor.py`, and `tests/test_research_module_interfaces.py`.
-5. Verify a single first frame: valid feature-map channels, detector coordinates, positive/negative point locations, SAM2 prompt API, initial mask-logit geometry.
-6. Complete a short DEV sequence before attempting a 21-sequence run. Compare outputs to matched box-only initialization.
-7. For learned RMFA, verify trained checkpoint provenance and zero-residual identity control. Do not run untrained adapter as learned inference.
-8. Enable TTMR only after live memory-token/key/value and positional-convention checks; the existing offline selector alone does not modify video propagation.
+3. If detector evidence is used, export it once and freeze it as an independent score input.
+4. Run the prompt-export, prompt-provenance and TAMP-anchor tests in `tests/`.
+5. Verify a single first frame: valid early-feature channels, positive/negative point locations, box-free decoder invocation, and initial mask-logit geometry.
+6. Complete a short DEV sequence before attempting a 21-sequence run. Verify the anchor status and inspect the propagation trajectory.
 
 The historical note about a GitHub Actions runner lock is no longer
 current. Check the status of the **specific final commit's** CI workflows

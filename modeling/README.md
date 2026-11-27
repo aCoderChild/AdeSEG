@@ -9,28 +9,20 @@ collection of proposed contributions**.
 | Scientific concern | Public entrypoint | Required implementation |
 |---|---|---|
 | FGPI | `adeseg.modules.FGPI` | `adeseg/prompts/` |
-| RMFA | `adeseg.modules.RMFA` | `modeling/structured_feature_aggregation.py`, `modeling/aggregation_blocks/`, `modeling/multiscale_channel_value_refiner_v1.py` |
-| TTMR | `adeseg.modules.TTMR` | `adeseg/memory/target_aware_temporal.py` |
+| TAMP anchor initialization | `adeseg.inference.lean_prompt_anchor` | Lean-SAM2 memory policy |
 | Native MedSAM2 | `adeseg.backbones.medsam2` | `modeling/medsam2.py`, `modeling/medsam2_latest.py` |
-| Medical high-resolution adapter | `adeseg.adapters.high_resolution_skip` | `modeling/medical_highres/` |
-| Lean memory hooks | `adeseg.inference.lean_memory_routing` | `modeling/lean_channel_value_routing_v1.py` and Lean author package |
+| Lean memory enrichment | `adeseg.inference.lean_memory_feature_fusion` | `modeling/lean_memory_feature_fusion.py` and Lean author package |
 
 ## Why not physically merge these files into `adeseg/`?
 
 Existing training artifacts verify implementation bytes. Specifically:
 
-- `modeling/multiscale_channel_value_refiner_v1.py` is authenticated by
-  its own source SHA-256 in `load_trained_state`.
-- `modeling/lean_implementation_digest.py` authenticates the structured
-  RMFA implementation, all four `aggregation_blocks` files, and routing.
-- `modeling/medical_highres/checkpoints.py` authenticates the medical
-  adapter's implementation files.
-- `training/training_provenance.py` hashes the training pipeline; relocating
-  source without controlled migration invalidates old provenance records.
+- `modeling/lean_memory_feature_fusion.py` authenticates the fusion adapter
+  and its runtime hook.
 - Tests and author-model runner imports still refer to several `modeling.*`
   paths. A filesystem move without compatibility shims breaks these users.
 
-Thus, **the two directories are integrated at the Python API level**:
+Thus, the two directories are integrated at the Python API level:
 `adeseg` names and owns the scientific components, and `modeling` retains
 the exact source/checkpoint-compatible parameter implementation. No model
 weights are duplicated.

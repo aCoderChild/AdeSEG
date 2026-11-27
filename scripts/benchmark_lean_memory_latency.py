@@ -11,7 +11,7 @@ equal algorithmic memory complexity or portable throughput.
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import json
 from pathlib import Path
 import statistics
@@ -22,19 +22,22 @@ from types import SimpleNamespace
 
 import torch
 
+from adeseg.inference import lean_prompt_anchor
 from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
 from datasets.video import load_manifest, stage_frames
 from scripts.run_author_baseline import build_author_predictor, source_identity
 from scripts.run_lean_memory_fusion_ablation import (
     file_sha256, get_fusion, initialize_frozen_lean_prompt,
-    load_frozen_prompts, require_digest,
+    load_frozen_prompt_mask, load_frozen_prompts, require_digest,
 )
 from scripts.verify_lean_prompt_provenance import verify_prompt_producer
 
 
 def profile_propagation(predictor, frames, prompt, fusion, arm, device,
                         *, initialization_mode="mask_reprompt",
-                        input_mode="full", warmups=1, repeats=3):
+                        automatic_tamp_anchors=False, input_mode="full", warmups=1, repeats=3):
+    if automatic_tamp_anchors:
+        lean_prompt_anchor.validate_automatic_anchor_prompt(initialization_mode, prompt)
     if device != "cuda" or not torch.cuda.is_available():
         raise RuntimeError("Controlled CUDA propagation benchmark requires a real GPU")
     if type(warmups) is not int or warmups < 1 or type(repeats) is not int or repeats < 2:
@@ -60,24 +63,30 @@ def profile_propagation(predictor, frames, prompt, fusion, arm, device,
                     initialize_frozen_lean_prompt(
                         predictor, state, prompt,
                         initialization_mode=initialization_mode)
+                    automatic_mask = (load_frozen_prompt_mask(prompt, state)
+                                      if automatic_tamp_anchors else None)
                     scope = (
                         nullcontext() if fusion is None
                         else route_memory_feature_fusion(
                             predictor, fusion, identity_control=(arm == "identity"),
                             telemetry=None, input_mode=input_mode))
-                    torch.cuda.synchronize()
-                    if attempt >= warmups:
-                        torch.cuda.reset_peak_memory_stats()
-                    began = time.perf_counter()
-                    with scope:
+                    with ExitStack() as stack:
+                        if automatic_tamp_anchors:
+                            stack.enter_context(lean_prompt_anchor.route_prompt_mask_anchor(
+                                predictor, state=state, prompt_frame=0, prompt_mask=automatic_mask))
+                        stack.enter_context(scope)
+                        torch.cuda.synchronize()
+                        if attempt >= warmups:
+                            torch.cuda.reset_peak_memory_stats()
+                        began = time.perf_counter()
                         seen = 0
                         for index, ids, logits in predictor.propagate_in_video(
                                 state, start_frame_idx=0, reverse=False):
                             if list(ids) != [1] or logits.ndim != 4 or index != seen:
                                 raise RuntimeError("Propagated frame/order contract changed")
                             seen += 1
-                    torch.cuda.synchronize()
-                    elapsed = time.perf_counter() - began
+                        torch.cuda.synchronize()
+                        elapsed = time.perf_counter() - began
                     if seen != len(staged_frames):
                         raise RuntimeError("Incomplete timed Lean propagation")
                     if count is not None and count != seen - 1:
@@ -106,6 +115,7 @@ def profile_propagation(predictor, frames, prompt, fusion, arm, device,
 def benchmark(args):
     if args.split != "dev":
         raise ValueError("Benchmark DEV only, never tune on TEST")
+    automatic_tamp_anchors = getattr(args, "automatic_tamp_anchors", False)
     output = args.output.resolve()
     if output.exists():
         raise FileExistsError("Cannot overwrite benchmark receipt")
@@ -161,6 +171,7 @@ def benchmark(args):
         observed = profile_propagation(
             predictor, frames, frozen[name], fusion, args.arm, "cuda",
             initialization_mode=args.initialization_mode,
+            automatic_tamp_anchors=automatic_tamp_anchors,
             input_mode=args.fusion_input_mode,
             warmups=args.warmups, repeats=args.repeats)
     finally:
@@ -170,6 +181,9 @@ def benchmark(args):
         "arm": args.arm,
         "fusion_input_mode": args.fusion_input_mode,
         "initialization_mode": args.initialization_mode,
+        "automatic_tamp_anchors": automatic_tamp_anchors,
+        "automatic_tamp_anchor_sha256": (
+            file_sha256(lean_prompt_anchor.__file__) if automatic_tamp_anchors else None),
         "video_id": name, "adeseg_head": head,
         "lean_source_revision": revision,
         "backbone_sha256": args.checkpoint_sha256,
@@ -199,6 +213,8 @@ def main(argv=None):
     p.add_argument("--initialization-mode",
                    choices=("direct_prompt", "mask_reprompt"),
                    default="mask_reprompt")
+    p.add_argument("--automatic-tamp-anchors", action="store_true",
+                   help="Match direct-prompt runs that seed TAMP from the frozen automatic mask")
     p.add_argument("--fusion-checkpoint", type=Path)
     p.add_argument("--fusion-sha256")
     p.add_argument("--train-manifest-sha256")

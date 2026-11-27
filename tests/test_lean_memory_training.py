@@ -122,6 +122,11 @@ def setup_training(tmp_path):
     split.write_text(json.dumps({
         "train": ["group_A"], "dev": ["group_B"], "test": ["group_C"],
     }))
+    (tmp_path / "receipt.json").write_text(json.dumps({
+        "format": "adeseg_oracle_memory_train_capture_v1",
+        "capture_manifest_sha256": sha256(manifest),
+        "backbone_sha256": "a" * 64,
+    }))
     return manifest, split, capture
 
 
@@ -172,6 +177,9 @@ def test_direct_prompt_checkpoint_cannot_be_used_under_mask_reprompt(tmp_path):
     records = json.loads(manifest.read_text("utf8"))
     records[0]["initialization_mode"] = "direct_prompt"
     manifest.write_text(json.dumps(records))
+    capture_receipt = json.loads((manifest.parent / "receipt.json").read_text())
+    capture_receipt["capture_manifest_sha256"] = sha256(manifest)
+    (manifest.parent / "receipt.json").write_text(json.dumps(capture_receipt))
     args = SimpleNamespace(
         manifest=manifest, split_file=split, output=tmp_path / "direct.pt",
         backbone_sha256="a" * 64, epochs=2, lr=1e-2,
@@ -198,6 +206,9 @@ def test_hard_no_object_gate_rejects_unlearnable_training_capture(tmp_path):
     rows = json.loads(manifest.read_text("utf8"))
     rows[0]["capture_sha256"] = sha256(capture)
     manifest.write_text(json.dumps(rows), encoding="utf8")
+    capture_receipt = json.loads((manifest.parent / "receipt.json").read_text())
+    capture_receipt["capture_manifest_sha256"] = sha256(manifest)
+    (manifest.parent / "receipt.json").write_text(json.dumps(capture_receipt))
     args = SimpleNamespace(
         manifest=manifest, split_file=split,
         output=tmp_path / "no_object_checkpoint.pt",
@@ -218,6 +229,9 @@ def test_explicit_no_object_gate_ablation_can_learn_from_absent_capture(tmp_path
     rows = json.loads(manifest.read_text("utf8"))
     rows[0]["capture_sha256"] = sha256(capture)
     manifest.write_text(json.dumps(rows), encoding="utf8")
+    capture_receipt = json.loads((manifest.parent / "receipt.json").read_text())
+    capture_receipt["capture_manifest_sha256"] = sha256(manifest)
+    (manifest.parent / "receipt.json").write_text(json.dumps(capture_receipt))
     args = SimpleNamespace(
         manifest=manifest, split_file=split,
         output=tmp_path / "allow_absent.pt",

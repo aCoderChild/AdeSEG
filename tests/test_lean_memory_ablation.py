@@ -128,6 +128,17 @@ def make_run(tmp_path, manifest, prompt_path, videos, name, arm, *, improved=Fal
         "lean_source_revision": "8d1cf2618519d291905d22fe859b8302476d7f50",
         "sequences": cases,
     }
+    if arm == "fusion":
+        receipt.update({
+            "fusion_train_manifest_sha256": "1" * 64,
+            "fusion_training_protocol": "oracle_mask_memory_distillation_v3",
+            "fusion_teacher_target_policy": "feasible_clipped",
+            "fusion_teacher_presence_mode": "gt_mask",
+            "fusion_capture_initialization_mode": "mask_reprompt",
+            "fusion_split_file_sha256": "2" * 64,
+            "fusion_capture_source_sha256": "3" * 64,
+            "fusion_checkpoint_sha256": "4" * 64,
+        })
     (root / "receipt.json").write_text(json.dumps(receipt))
     return root
 
@@ -163,6 +174,31 @@ def test_full_paired_dice_and_empty_false_alarms(tmp_path):
     assert a["fusion"]["empty_false_alarms"] == 0
     assert (tmp_path/"scores"/"report.md").is_file()
     assert (tmp_path/"scores"/"per_sequence.csv").is_file()
+
+
+def test_bootstrap_ci_omitted_for_single_scored_sequence(tmp_path):
+    manifest, prompt_path, videos = benchmark(tmp_path)
+    videos = {"seq2": videos["seq2"]}
+    image_rows = [json.loads(line) for line in manifest.read_text().splitlines()
+                  if json.loads(line)["video_id"] == "seq2"]
+    manifest.write_text("".join(json.dumps(row) + "\n" for row in image_rows))
+    image_manifest = manifest.with_name("images_only.jsonl")
+    image_rows = [json.loads(line) for line in image_manifest.read_text().splitlines()
+                  if json.loads(line)["video_id"] == "seq2"]
+    image_manifest.write_text("".join(json.dumps(row) + "\n" for row in image_rows))
+    prompt_rows = [json.loads(line) for line in prompt_path.read_text().splitlines()
+                   if json.loads(line)["video_id"] == "seq2"]
+    prompt_path.write_text("".join(json.dumps(row) + "\n" for row in prompt_rows))
+    native = make_run(tmp_path, manifest, prompt_path, videos, "native", "native")
+    fusion = make_run(tmp_path, manifest, prompt_path, videos, "fusion", "fusion",
+                      improved=True)
+
+    report = score_runs({"native": native, "fusion": fusion}, manifest,
+                        tmp_path / "single_sequence_scores", bootstrap=200)
+
+    assert report["summary"]["fusion"]["present_sequences"] == 1
+    assert report["summary"]["fusion"]["mean_paired_delta_vs_baseline"] == 1
+    assert report["summary"]["fusion"]["paired_sequence_bootstrap_95_ci"] is None
 
 
 def test_all_gt_empty_cohort_reports_false_alarms_without_fake_dice(tmp_path):
@@ -306,6 +342,29 @@ def test_runtime_and_gt_separation(tmp_path):
     assert all("annotation_sha256" not in p
                for seq in result["per_video"] for p in
                json.loads((base/"receipt.json").read_text())["sequences"][seq]["predictions"])
+
+
+def test_runner_receipt_metadata_drift_requires_explicit_opt_in(tmp_path):
+    manifest, prompts, videos = benchmark(tmp_path)
+    native = make_run(tmp_path, manifest, prompts, videos, "native", "native")
+    fusion = make_run(tmp_path, manifest, prompts, videos, "fusion", "fusion",
+                      improved=True)
+    path = fusion / "receipt.json"
+    receipt = json.loads(path.read_text())
+    receipt["runtime_signature"]["adeseg_head"] = "f" * 40
+    receipt["runtime_signature"]["runner_sha256"] = "e" * 64
+    path.write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match="unmatched backbone"):
+        score_runs({"native": native, "fusion": fusion}, manifest,
+                   tmp_path / "strict_report")
+    report = score_runs(
+        {"native": native, "fusion": fusion}, manifest,
+        tmp_path / "metadata_report", bootstrap=200,
+        allow_runner_receipt_metadata_drift=True,
+    )
+    differences = report["provenance"]["runtime_signature_differences"]["fusion"]
+    assert set(differences) == {"adeseg_head", "runner_sha256"}
+    assert report["provenance"]["runner_receipt_metadata_drift_allowed"] is True
 
 
 def test_prompt_authenticates_images_and_rejects_oracle_path(tmp_path):

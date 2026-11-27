@@ -1,33 +1,19 @@
 # AdeSEG research package
 
-`adeseg/` is the **single public scientific namespace**. The canonical
-three research modules are available from `adeseg.modules`:
+`adeseg/` is the public scientific namespace. FGPI is available from
+`adeseg.modules`.
 
 ```python
-from adeseg.modules import FGPI, FGPIConfig, RMFA, RMFAConfig, TTMR, TTMRConfig
-from adeseg.modules.rmfa import build_rmfa
+from adeseg.modules import FGPI, FGPIConfig
 ```
 
 | Module | Interface | Computational ownership |
 |---|---|---|
-| **FGPI** | `FGPI().construct(early_features, yolo_box, image_hw)` | Native `adeseg/prompts/` implementation |
-| **RMFA** | `build_rmfa(RMFAConfig())(early, deep, native_logits)` | Checkpoint-compatible trainable core in `modeling/` |
-| **TTMR** | `TTMR(TTMRConfig(budget=N)).select(...)` | Offline/causal selector in `adeseg/memory/` |
+| **FGPI** | `FGPI().construct_box_free(early_features, image_hw, head, gate)` | Learned box-free acquisition from early Lean-SAM2 features |
 
-The other subpackages serve the same framework: `backbones/` loads vendor
-models, `inference/` integrates hooks, `losses/` and `adapters/` expose
-training objectives, and `research/` defines experiment contracts.
-
-**Dependency direction:** new research code imports `adeseg.*`. The
-`modeling/` package contains source-bound implementations and is not a
-parallel public API. Existing training code may use original `modeling.*`
-imports where necessary for checkpoint provenance.
-
-**Canonical locations:** `adeseg/modules/fgpi/{anchors,prompts}.py`,
-`adeseg/modules/rmfa.py`, and `adeseg/modules/ttmr/selection.py`.
-The older `adeseg/prompts/*` and `adeseg/memory/target_aware_temporal.py`
-paths are small compatibility shims, not duplicate algorithms.
+FGPI prompt application is implemented in `adeseg/modules/fgpi/prompts.py`.
+`adeseg/inference/lean_prompt_anchor.py` seeds TAMP anchors from the frozen
+mask. Lean-SAM2 provides TAMP, TCIM and TARR during propagation.
 
 The complete architecture is in
-[docs/methodology/OVERVIEW.md](../docs/methodology/OVERVIEW.md);
-the internal/core boundary is described in [modeling/README.md](../modeling/README.md).
+[docs/methodology/OVERVIEW.md](../docs/methodology/OVERVIEW.md).

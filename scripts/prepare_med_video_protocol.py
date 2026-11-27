@@ -37,7 +37,7 @@ def prepare(manifest, checkpoint, output, *, split="dev", label_id=1, name="Poly
     }
     spec = {
         "schema_version": 1, "experiment_id": "med_video_" + split,
-        "track": "medsam2_highres",
+        "track": "medsam2_native",
         "dataset": {"name": name, "manifest": {
             "path": os.path.relpath(manifest, output), "sha256": digest(manifest)}},
         "checkpoint": {"path": os.path.relpath(checkpoint, output),

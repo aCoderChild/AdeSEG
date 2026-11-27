@@ -19,7 +19,9 @@ def verify_prompt_producer(prompts_file, *, image_manifest,
                            require_verified=False,
                            expected_source_videos=None,
                            expected_prompt_count=None,
-                           split=None):
+                           split=None,
+                           allow_empty=False,
+                           expected_acquisition_checkpoint_sha256=None):
     prompts_file = Path(prompts_file).resolve(strict=True)
     image_manifest = Path(image_manifest).resolve(strict=True)
     receipt_path = prompts_file.parent / "receipt.json"
@@ -46,15 +48,37 @@ def verify_prompt_producer(prompts_file, *, image_manifest,
         raise ValueError(
             "Lean automatic prompt producer receipt is inconsistent "
             "with current source, inputs, backbone, or frozen prompt bytes")
-    completed = sum(
-        row.get("status") == "completed"
-        for row in data.get("per_video", {}).values())
-    if (not isinstance(data.get("per_video"), dict)
-            or type(data.get("source_video_count")) is not int
+    per_video = data.get("per_video")
+    if not isinstance(per_video, dict) or any(
+            not isinstance(row, dict) for row in per_video.values()):
+        raise ValueError("Malformed automatic prompt producer coverage receipt")
+    completed = sum(row.get("status") == "completed" for row in per_video.values())
+    mode = data.get("mode")
+    if mode != "box_free":
+        raise ValueError("Malformed automatic prompt producer coverage receipt")
+    acquisition_digest = data.get("acquisition_checkpoint_sha256")
+    acquisition = data.get("acquisition_provenance")
+    if (not isinstance(acquisition_digest, str) or len(acquisition_digest) != 64
+            or any(c not in "0123456789abcdef" for c in acquisition_digest)
+            or not isinstance(acquisition, dict)
+            or acquisition.get("backbone_sha256") != backbone_sha256
+            or acquisition.get("lean_source_revision") != lean_source_revision):
+        raise ValueError("Learned FGPI prompt receipt requires acquisition checkpoint provenance")
+    if (expected_acquisition_checkpoint_sha256 is not None
+            and acquisition_digest != expected_acquisition_checkpoint_sha256):
+        raise ValueError("Acquisition checkpoint digest mismatch")
+    for key in ("detections_sha256", "detection_metadata_sha256",
+                "detector_checkpoint_sha256"):
+        value = data.get(key)
+        if value is not None and (not isinstance(value, str) or len(value) != 64
+                                  or any(c not in "0123456789abcdef" for c in value)):
+            raise ValueError("Malformed optional detector provenance")
+    if (type(data.get("source_video_count")) is not int
             or type(data.get("promptable_video_count")) is not int
+            or data["source_video_count"] != len(per_video)
             or completed != data["promptable_video_count"]
-            or not 0 < completed <= data["source_video_count"]
-            or data.get("mode") not in ("fgpi", "box_only")
+            or not per_video
+            or (completed == 0 and not allow_empty)
             or (split is not None and data.get("split") != split)
             or (expected_source_videos is not None
                 and data["source_video_count"] != expected_source_videos)

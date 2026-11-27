@@ -11,7 +11,7 @@ scripts.score_lean_memory_ablations to compute Dice *after* predictions freeze.
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import hashlib
 import json
 import platform
@@ -25,6 +25,13 @@ import numpy as np
 from PIL import Image
 import torch
 
+from adeseg.device import resolve_device
+from adeseg.inference import lean_prompt_anchor
+from adeseg.inference.lean_prompt import (
+    file_sha256,
+    initialize_frozen_lean_prompt,
+    load_frozen_prompt_mask,
+)
 from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
 from datasets.video import load_manifest, stage_frames
 from modeling.lean_memory_feature_fusion import (
@@ -35,14 +42,6 @@ from modeling.lean_memory_feature_fusion import (
 FORMAT = "adeseg_lean_memory_fusion_video_v3"
 
 
-def file_sha256(path):
-    h = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1048576), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def require_digest(value):
     if not (isinstance(value, str) and len(value) == 64
             and all(c in "0123456789abcdef" for c in value)):
@@ -51,82 +50,16 @@ def require_digest(value):
 
 
 def validate_direct_prompt(prompt, image_path):
-    """Validate frozen YOLO/FGPI coordinates against the actual source image.
+    """Validate frozen FGPI points against the original image dimensions."""
+    from adeseg.modules.fgpi.prompts import validate_box_free_prompt
 
-    Do not reconstruct learned feature-guided points or consult GT during
-    propagation. The immutable, original-resolution coordinates are used
-    directly by the pinned SAM2 prompt encoder.
-    """
-    from adeseg.modules.fgpi.prompts import _validate_box
-    if (not isinstance(prompt, dict)
-            or prompt.get("mode") not in ("box_only", "fgpi")
-            or not isinstance(prompt.get("point_coords"), list)
-            or not isinstance(prompt.get("point_labels"), list)
-            or len(prompt["point_coords"]) != len(prompt["point_labels"])):
-        raise ValueError("Malformed frozen direct Lean prompt")
     with Image.open(image_path) as im:
         width, height = im.size
-    _validate_box(prompt.get("box_xyxy"), (height, width))
-    points, labels = prompt["point_coords"], prompt["point_labels"]
-    if any(not isinstance(p, list) or len(p) != 2
-           or any(type(x) not in (float, int) or not np.isfinite(x)
-                  for x in p)
-           or not (0 <= p[0] < width and 0 <= p[1] < height)
-           for p in points):
-        raise ValueError("Direct FGPI points are outside original image")
-    if any(type(x) is not int or x not in (0, 1) for x in labels):
-        raise ValueError("Direct FGPI point labels must be integer 0/1")
-    if prompt["mode"] == "fgpi":
-        if (prompt.get("decision") != "augmented"
-                or 1 not in labels or 0 not in labels):
-            raise ValueError("FGPI requires foreground and background points")
-    elif points or labels:
-        raise ValueError("Box-only direct prompt contains unexpected points")
+    validate_box_free_prompt(prompt, (height, width))
     return True
 
 
-def initialize_frozen_lean_prompt(
-        predictor, state, prompt, *, initialization_mode="mask_reprompt"):
-    """Initialize a native video session without any ground-truth feedback.
-
-    Direct mode preserves the original box/point SAM prompt and decoder
-    semantics; the binary PNG is used only to check export consistency.
-    """
-    if initialization_mode not in ("mask_reprompt", "direct_prompt"):
-        raise ValueError("Unknown Lean initialization mode")
-    with Image.open(prompt["resolved_mask"]) as image:
-        pixels = np.asarray(image.convert("L"))
-    hw = (int(state["video_height"]), int(state["video_width"]))
-    if pixels.shape != hw or not np.isin(pixels, (0, 255)).all():
-        raise ValueError("Frozen initial mask must be binary 0/255 at original resolution")
-    mask = (pixels > 0)
-    if not bool(mask.any()):
-        raise ValueError("Frozen initial mask is empty")
-    if initialization_mode == "direct_prompt":
-        if "direct_prompt" not in prompt:
-            raise ValueError("Direct mode requires exported YOLO box/FGPI point metadata")
-        from adeseg.modules.fgpi.prompts import apply_fgpi_prompt
-        # Metadata was checked against the real source frame at manifest load.
-        _, ids, init_logits = apply_fgpi_prompt(
-            predictor, state, 0, 1, prompt["direct_prompt"])
-        if (list(ids) != [1]
-                or not isinstance(init_logits, torch.Tensor)
-                or tuple(init_logits.shape) != (1, 1, *hw)
-                or not bool(torch.isfinite(init_logits).all().item())):
-            raise RuntimeError("Native direct-prompt initialization geometry changed")
-        binary = init_logits[0, 0].detach().float().cpu().numpy() > 0
-        if not np.array_equal(binary, mask):
-            raise RuntimeError(
-                "Direct Lean prompt no longer reproduces the frozen exported "
-                "initial mask; checkpoint, preprocessing or prompt semantics differ")
-    else:
-        predictor.add_new_mask(
-            state, frame_idx=0, obj_id=1,
-            mask=torch.from_numpy(mask.copy()))
-    return initialization_mode
-
-
-def load_frozen_prompts(path, videos):
+def load_frozen_prompts(path, videos, *, allow_empty=False, defer_asset_checks=False):
     """One immutable prompt per eligible video; missing videos are explicit skips."""
     path = Path(path).resolve(strict=True)
     prompts = {}
@@ -150,17 +83,20 @@ def load_frozen_prompts(path, videos):
             raise ValueError("Only externally frozen automatic-mask prompts are supported")
         image = next(f for f in videos[video] if f.frame_index == frame_idx)
         mask_path = (path.parent / str(row["mask_path"])).resolve()
-        if (not mask_path.is_file()
-            or (image.mask_path is not None and
-                mask_path == image.mask_path.resolve())):
-            raise ValueError("Missing prompt mask or GT-path prompt leakage")
-        if (file_sha256(image.image_path) != require_digest(row["image_sha256"])
-                or file_sha256(mask_path) != require_digest(row["mask_sha256"])):
-            raise ValueError("Frozen prompt checksum mismatch")
-        if "direct_prompt" in row:
-            validate_direct_prompt(row["direct_prompt"], image.image_path)
+        image_digest = require_digest(row["image_sha256"])
+        mask_digest = require_digest(row["mask_sha256"])
+        if image.mask_path is not None and mask_path == image.mask_path.resolve():
+            raise ValueError("GT-path prompt leakage")
+        if not defer_asset_checks:
+            if not mask_path.is_file():
+                raise ValueError("Missing prompt mask")
+            if (file_sha256(image.image_path) != image_digest
+                    or file_sha256(mask_path) != mask_digest):
+                raise ValueError("Frozen prompt checksum mismatch")
+            if "direct_prompt" in row:
+                validate_direct_prompt(row["direct_prompt"], image.image_path)
         prompts[video] = dict(row, resolved_mask=str(mask_path))
-    if not prompts:
+    if not prompts and not allow_empty:
         raise ValueError("No frozen automatic prompts supplied")
     return prompts
 
@@ -198,7 +134,8 @@ def get_fusion(arm, checkpoint, checkpoint_sha256, backbone_sha256,
     if (payload.get("training_protocol") != TRAINING_PROTOCOL
             or payload.get("teacher_target_policy") not in TEACHER_TARGET_POLICIES
             or payload.get("teacher_presence_mode") not in ("gt_mask", "predicted")
-            or payload.get("capture_initialization_mode") != initialization_mode
+            or payload.get("capture_initialization_mode") not in (
+                initialization_mode, "single_image_box")
             or payload.get("fusion_input_mode") != input_mode
             or payload.get("training_source_sha256") != training_source_sha256()
             or payload.get("capture_source_sha256") != source_capture_sha
@@ -315,14 +252,18 @@ def verify_native_tamp_dump(path):
 
 def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
                    input_mode="full", dump_tamp_indices=False,
-                   initialization_mode="mask_reprompt"):
+                   initialization_mode="mask_reprompt", preserve_source_timeline=False,
+                   automatic_tamp_anchors=False):
     """Run causal one-shot propagation, recording masks but never reading GT."""
     from scripts.memory_token_io import synchronize_storage
+    if automatic_tamp_anchors:
+        lean_prompt_anchor.validate_automatic_anchor_prompt(initialization_mode, prompt)
     frame_to_position = {f.frame_index: i for i, f in enumerate(frames)}
     start = frame_to_position[prompt["frame_index"]]
     # The pinned author Lean runner assumes the single prompt occupies its
     # local frame zero. Keep original source indices in the receipt only.
-    staged_frames = frames[start:]
+    staged_frames = frames if preserve_source_timeline else frames[start:]
+    local_prompt = start if preserve_source_timeline else 0
     rows, telemetry, frame_memory_snapshots = [], [], []
     if device == "cuda":
         if not torch.cuda.is_available():
@@ -354,7 +295,9 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
                 hw = (int(state["video_height"]), int(state["video_width"]))
                 initialize_frozen_lean_prompt(
                     predictor, state, prompt,
-                    initialization_mode=initialization_mode)
+                    initialization_mode=initialization_mode, frame_idx=local_prompt)
+                automatic_mask = (load_frozen_prompt_mask(prompt, state)
+                                  if automatic_tamp_anchors else None)
                 context = (nullcontext() if fusion is None else
                            route_memory_feature_fusion(
                                predictor, fusion,
@@ -362,9 +305,14 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
                                telemetry=telemetry, input_mode=input_mode))
                 synchronize_storage(device)
                 beginning = time.perf_counter()
-                with context:
+                with ExitStack() as stack:
+                    if automatic_tamp_anchors:
+                        stack.enter_context(lean_prompt_anchor.route_prompt_mask_anchor(
+                            predictor, state=state, prompt_frame=local_prompt,
+                            prompt_mask=automatic_mask))
+                    stack.enter_context(context)
                     for index, obj_ids, logits in predictor.propagate_in_video(
-                        state, start_frame_idx=0, reverse=False
+                        state, start_frame_idx=local_prompt, reverse=False
                     ):
                         if list(obj_ids) != [1] or tuple(logits.shape) != (1, 1, *hw):
                             raise RuntimeError("Unexpected Lean object ID or mask geometry")
@@ -374,13 +322,13 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
                         # snapshot is a storage audit, NOT the complete attention
                         # tensor byte count or true peak allocated GPU memory.
                         frame_memory_snapshots.append({
-                            "local_frame_index": int(index),
+                            "local_frame_index": int(index-local_prompt),
                             "source_frame_index": int(staged_frames[index].frame_index),
                             "memory": summarize_resident_memory(state),
                         })
-                        if index == 0:
+                        if index == local_prompt:
                             continue
-                        if index != len(rows) + 1:
+                        if index != local_prompt + len(rows) + 1:
                             raise RuntimeError("Missing, duplicated, or out-of-order video frames")
                         source_frame = staged_frames[index]
                         logit_bytes = (logits.detach().float().cpu().contiguous()
@@ -399,6 +347,8 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
                         })
                 synchronize_storage(device)
                 duration = time.perf_counter() - beginning
+                anchor_status = (lean_prompt_anchor.anchor_status(predictor, state)
+                                 if automatic_tamp_anchors else None)
                 resident = summarize_resident_memory(state)
             finally:
                 if state is not None:
@@ -406,7 +356,7 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
     cuda_peak = (
         int(torch.cuda.max_memory_allocated()) if device == "cuda" else None
     )
-    if len(rows) != len(staged_frames) - 1:
+    if len(rows) != len(staged_frames) - local_prompt - 1:
         raise RuntimeError("Incomplete Lean propagation")
     effective_future_writes = sum(
         t["changed_elements_after_bf16"] > 0 and
@@ -436,6 +386,8 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
         "prompt_image_sha256": prompt["image_sha256"],
         "prompt_origin": prompt["prompt_origin"],
         "initialization_mode": initialization_mode,
+        **({"automatic_tamp_anchor_status": anchor_status} if automatic_tamp_anchors else {}),
+        "preserve_source_timeline": preserve_source_timeline,
         "predictions": rows,
         "memory_writes_checked": len(telemetry),
         "memory_writes_modified": sum(t["changed_elements"] > 0 for t in telemetry),
@@ -521,6 +473,7 @@ def verify_learned_causal_effectiveness(
 def run(args):
     from scripts.run_author_baseline import build_author_predictor, source_identity
 
+    args.device = resolve_device(args.device)
     manifest = args.manifest.resolve(strict=True)
     prompt_manifest = args.prompt_manifest.resolve(strict=True)
     checkpoint = args.checkpoint.resolve(strict=True)
@@ -529,8 +482,11 @@ def run(args):
         raise FileExistsError("Refusing to overwrite existing ablation output")
     input_mode = getattr(args, "fusion_input_mode", "full")
     initialization_mode = getattr(args, "initialization_mode", "mask_reprompt")
+    automatic_tamp_anchors = bool(getattr(args, "automatic_tamp_anchors", False))
     if initialization_mode not in ("mask_reprompt", "direct_prompt"):
         raise ValueError("Unknown frozen Lean initial prompt mode")
+    if automatic_tamp_anchors and initialization_mode != "direct_prompt":
+        raise ValueError("Automatic TAMP anchors require direct detector prompts")
     if input_mode not in EarlyFeatureMemoryFusion.INPUT_MODES:
         raise ValueError("Invalid fusion input mode")
     if args.arm != "fusion" and input_mode != "full":
@@ -568,6 +524,7 @@ def run(args):
             input_mode=input_mode,
             fusion_sha256=args.fusion_sha256,
             initialization_mode=initialization_mode,
+            automatic_tamp_anchors=automatic_tamp_anchors,
         )
         test_lock_sha256 = file_sha256(
             Path(args.test_lock).resolve(strict=True))
@@ -594,6 +551,11 @@ def run(args):
     preserve_native_no_object = None
     teacher_target_policy = None
     teacher_presence_mode = None
+    fusion_training_protocol = None
+    fusion_split_file_sha256 = None
+    fusion_capture_source_sha256 = None
+    fusion_capture_initialization_mode = None
+    fusion_post_training_calibration = None
     if args.arm in ("identity", "fusion"):
         preview, fusion_digest = get_fusion(
             args.arm, args.fusion_checkpoint, args.fusion_sha256,
@@ -609,6 +571,11 @@ def run(args):
                 map_location="cpu", weights_only=True)
             teacher_target_policy = raw_payload["teacher_target_policy"]
             teacher_presence_mode = raw_payload["teacher_presence_mode"]
+            fusion_training_protocol = raw_payload.get("training_protocol")
+            fusion_split_file_sha256 = raw_payload.get("split_file_sha256")
+            fusion_capture_source_sha256 = raw_payload.get("capture_source_sha256")
+            fusion_capture_initialization_mode = raw_payload.get("capture_initialization_mode")
+            fusion_post_training_calibration = raw_payload.get("post_training_calibration")
         del preview
     output.mkdir(parents=True)
     sequences = {}
@@ -637,6 +604,7 @@ def run(args):
             args.device, input_mode=input_mode,
             dump_tamp_indices=getattr(args, "dump_tamp_indices", False),
             initialization_mode=initialization_mode,
+            automatic_tamp_anchors=automatic_tamp_anchors,
         )
         print(f"[{args.arm}] {video_id}: {len(sequences[video_id]['predictions'])} propagated frames", flush=True)
         del model, fusion
@@ -672,9 +640,22 @@ def run(args):
         "arm": args.arm,
         "fusion_input_mode": input_mode,
         "initialization_mode": initialization_mode,
+        "automatic_tamp_anchors": automatic_tamp_anchors,
+        "automatic_tamp_anchor_sha256": (
+            file_sha256(lean_prompt_anchor.__file__) if automatic_tamp_anchors else None),
         "fusion_preserve_native_no_object": preserve_native_no_object,
+        # Keep fusion training provenance namespaced so independent scoring
+        # cannot confuse it with capture/training receipts.
+        "fusion_teacher_target_policy": teacher_target_policy,
+        "fusion_teacher_presence_mode": teacher_presence_mode,
         "teacher_target_policy": teacher_target_policy,
         "teacher_presence_mode": teacher_presence_mode,
+        "fusion_train_manifest_sha256": args.train_manifest_sha256 if args.arm == "fusion" else None,
+        "fusion_training_protocol": fusion_training_protocol,
+        "fusion_split_file_sha256": fusion_split_file_sha256,
+        "fusion_capture_source_sha256": fusion_capture_source_sha256,
+        "fusion_capture_initialization_mode": fusion_capture_initialization_mode,
+        "fusion_post_training_calibration": fusion_post_training_calibration,
         "max_anchor_cosine_shift": getattr(args, "max_anchor_cosine_shift", None),
         "dump_tamp_indices": bool(getattr(args, "dump_tamp_indices", False)),
         "split": args.split,
@@ -699,7 +680,9 @@ def main(argv=None):
     p.add_argument("--arm", choices=("native", "identity", "fusion"), required=True)
     p.add_argument("--initialization-mode",
                    choices=("mask_reprompt", "direct_prompt"), required=True,
-                   help="Use native YOLO box/FGPI points or frozen binary-mask re-prompt control")
+                   help="Use native box-free FGPI points or frozen binary-mask re-prompt control")
+    p.add_argument("--automatic-tamp-anchors", action="store_true",
+                   help="Seed native TAMP from the frozen detector-produced mask during direct prompting")
     p.add_argument("--fusion-input-mode",
                    choices=EarlyFeatureMemoryFusion.INPUT_MODES, default="full",
                    help="Must match the mode used to train the fusion checkpoint")
@@ -720,7 +703,7 @@ def main(argv=None):
     p.add_argument("--test-lock", type=Path,
                    help="Required for held-out TEST; freezes DEV choice and test input hashes")
     p.add_argument("--label-id", type=int, default=1)
-    p.add_argument("--device", choices=("cpu", "mps", "cuda"), default="cuda")
+    p.add_argument("--device", choices=("auto", "cpu", "mps", "cuda"), default="auto")
     p.add_argument("--fusion-checkpoint", type=Path)
     p.add_argument("--fusion-sha256")
     p.add_argument("--train-manifest-sha256")

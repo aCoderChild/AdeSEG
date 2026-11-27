@@ -20,6 +20,7 @@ from PIL import Image
 import torch
 import torch.nn.functional as F
 
+from adeseg.device import resolve_device
 from datasets.io import load_label_mask
 from datasets.video import load_manifest, stage_frames
 from modeling.lean_memory_feature_fusion import MemoryFeatureFusionConfig
@@ -68,6 +69,65 @@ def oracle_teacher_presence_logits(predicted_score, gt_present, mode):
         raise ValueError("Expected one predicted object-presence score")
     return (torch.full_like(predicted_score, 10.0 if gt_present else -10.0)
             if mode == "gt_mask" else predicted_score)
+
+
+def capture_still_image(predictor, image_path, mask_path, image_id, *, device):
+    """Independent box-prompted image; soft memory writes match video runtime.
+
+    The box is TRAIN/DEV supervision. GT mask pixels enter only the separate
+    teacher encoder. No synthetic temporal transitions or GT memory feedback.
+    """
+    from sam2.utils.misc import _load_img_as_tensor
+    from datasets.io import load_binary_mask
+    reset = getattr(predictor, "_reset_swr_runtime", None)
+    if not callable(reset):
+        raise RuntimeError("Independent Lean captures require native SWR runtime reset")
+    reset()
+    image, height, width = _load_img_as_tensor(image_path, predictor.image_size)
+    truth = load_binary_mask(mask_path)
+    if truth.shape != (height, width) or not truth.any():
+        raise ValueError("Still-image annotation must be nonempty and image-aligned")
+    ys, xs = np.where(truth)
+    # Expand box to avoid making the predicted mask a copy of its GT target.
+    pad_x = max(1.0, (xs.max() - xs.min() + 1) * 0.1)
+    pad_y = max(1.0, (ys.max() - ys.min() + 1) * 0.1)
+    box = np.array([[max(0, xs.min()-pad_x), max(0, ys.min()-pad_y)],
+                    [min(width-1, xs.max()+pad_x), min(height-1, ys.max()+pad_y)]],
+                   dtype=np.float32)
+    points = torch.from_numpy(box / [width, height]).float().to(device)
+    points = points.reshape(1, 2, 2) * predictor.image_size
+    image = image.float().to(device)
+    mean = image.new_tensor([0.485, 0.456, 0.406])[:, None, None]
+    std = image.new_tensor([0.229, 0.224, 0.225])[:, None, None]
+    with torch.inference_mode():
+        backbone = predictor.forward_image(((image-mean)/std).unsqueeze(0))
+        _, features, positions, sizes = predictor._prepare_backbone_features(backbone)
+        out = predictor.track_step(
+            frame_idx=0, is_init_cond_frame=True,
+            current_vision_feats=features, current_vision_pos_embeds=positions,
+            feat_sizes=sizes,
+            point_inputs={"point_coords": points,
+                          "point_labels": torch.tensor([[2, 3]], device=device)},
+            mask_inputs=None,
+            output_dict={"cond_frame_outputs": {}, "non_cond_frame_outputs": {}},
+            num_frames=1, run_mem_encoder=False,
+        )
+        logits, presence = out["pred_masks_high_res"], out["object_score_logits"]
+        common = dict(current_vision_feats=features, feat_sizes=sizes,
+                      is_mask_from_pts=False)
+        native, _ = predictor._encode_new_memory(
+            **common, pred_masks_high_res=logits, object_score_logits=presence)
+        gt = torch.from_numpy(truth.copy()).float().to(device)[None, None]
+        gt = F.interpolate(gt, size=logits.shape[-2:], mode="nearest")
+        teacher, _ = predictor._encode_new_memory(
+            **common, pred_masks_high_res=torch.where(gt > .5, 16.0, -16.0),
+            object_score_logits=oracle_teacher_presence_logits(presence, True, "gt_mask"))
+        extras = downsample_capture_features(features, sizes, native, logits,
+                                              presence, MemoryFeatureFusionConfig())
+        record = {**extras, "native_memory": native.float().cpu().clone(),
+                  "teacher_memory": teacher.float().cpu().clone(),
+                  "video_id": image_id, "frame_index": 0}
+    return record
 
 
 @contextmanager
@@ -189,6 +249,7 @@ def collect_teacher_memory(predictor, frames, output, group, *,
 def build_captures(args):
     from scripts.run_author_baseline import build_author_predictor, source_identity
 
+    args.device = resolve_device(args.device)
     output = args.output.resolve()
     initialization_mode = getattr(args, "initialization_mode", "mask_reprompt")
     teacher_presence_mode = getattr(args, "teacher_presence_mode", "gt_mask")
@@ -300,7 +361,7 @@ def main(argv=None):
     parser.add_argument("--teacher-presence-mode",
                         choices=("gt_mask", "predicted"), default="gt_mask",
                         help="GT-consistent object presence in TRAIN teacher or legacy predicted presence control")
-    parser.add_argument("--device", choices=("cpu", "mps", "cuda"), default="cpu")
+    parser.add_argument("--device", choices=("auto", "cpu", "mps", "cuda"), default="auto")
     print(json.dumps(build_captures(parser.parse_args(argv)), indent=2))
 
 

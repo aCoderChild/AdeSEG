@@ -16,7 +16,8 @@ from scripts.run_lean_memory_fusion_ablation import file_sha256
 
 
 def audit_partition_integrity(train_manifest, dev_manifest, test_manifest,
-                              split_file, group_map, *, output=None):
+                              split_file, group_map, *, output=None,
+                              require_dev_masks=False):
     paths = {
         "train": Path(train_manifest).resolve(strict=True),
         "dev": Path(dev_manifest).resolve(strict=True),
@@ -27,7 +28,8 @@ def audit_partition_integrity(train_manifest, dev_manifest, test_manifest,
     videos = {
         split: load_manifest(
             path, split, require_contiguous=True, require_jpeg=True,
-            safe_output_ids=True, require_masks=(split == "train"))
+            safe_output_ids=True,
+            require_masks=split == "train" or (split == "dev" and require_dev_masks))
         for split, path in paths.items()
     }
     split_membership = json.loads(splits_path.read_text("utf8"))

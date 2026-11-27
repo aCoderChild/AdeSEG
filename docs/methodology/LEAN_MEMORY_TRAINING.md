@@ -2,9 +2,7 @@
 
 This is an **experimental, opt-in implementation on main**. It preserves the
 native Lean-SAM2 memory feature geometry and uses native TAMP/TCIM/TARR.
-The architecture is grounded in the complete
-`backup/experiment-full-20261118` reference, but does **not** merge that
-backup or replace the legacy RMFA mask-logit refiner.
+The architecture draws on `backup/experiment-full-20261118`.
 
 ## Executable stages
 

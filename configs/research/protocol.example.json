@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "experiment_id": "medsam2-highres-ablation-001",
-  "track": "medsam2_highres",
-  "hypothesis": "High-resolution residual improves boundary quality without degrading correct native predictions.",
+  "experiment_id": "medsam2-native-video-001",
+  "track": "medsam2_native",
+  "hypothesis": "Native MedSAM2 propagation remains reproducible under a sealed video protocol.",
   "seed": 20261118,
   "dataset": {
     "name": "PolypGen",

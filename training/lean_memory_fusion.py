@@ -17,6 +17,7 @@ import random
 import torch
 import torch.nn.functional as F
 
+from adeseg.device import resolve_device
 from modeling.lean_memory_feature_fusion import (
     EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig, implementation_sha256,
 )
@@ -83,8 +84,6 @@ def audit_teacher_feasibility(captures, config):
     absent object when preserve_native_no_object is enabled. This diagnostic
     is descriptive TRAIN evidence; it is not a robustness or accuracy metric.
     """
-    if not captures:
-        raise ValueError("No captures for feasibility audit")
     reports = []
     for capture in captures:
         native = capture["native_memory"].float()
@@ -113,6 +112,8 @@ def audit_teacher_feasibility(captures, config):
                 .float().mean().item()
             ),
         })
+    if not reports:
+        raise ValueError("No captures for feasibility audit")
     return {
         "capture_count": len(reports),
         "fraction_captures_with_unattainable_target": (
@@ -158,6 +159,7 @@ def feasible_teacher_memory(native, teacher, presence, config, *,
 
 
 def train(args):
+    args.device = resolve_device(args.device)
     manifest = args.manifest.resolve(strict=True)
     partition = args.split_file.resolve(strict=True)
     output = args.output.resolve()
@@ -176,6 +178,15 @@ def train(args):
             or any(c not in "0123456789abcdef" for c in args.backbone_sha256)):
         raise ValueError("Invalid pinned backbone SHA256")
     before = validate_train_sources(manifest, partition, file_field="tensor_file")
+    capture_receipt_path = manifest.parent / "receipt.json"
+    if not capture_receipt_path.is_file():
+        raise ValueError("TRAIN capture receipt is required for backbone provenance")
+    capture_receipt = json.loads(capture_receipt_path.read_text("utf8"))
+    if (not isinstance(capture_receipt, dict)
+            or capture_receipt.get("format") != "adeseg_oracle_memory_train_capture_v1"
+            or capture_receipt.get("capture_manifest_sha256") != sha256(manifest)
+            or capture_receipt.get("backbone_sha256") != args.backbone_sha256):
+        raise ValueError("TRAIN capture receipt does not match manifest or backbone")
     allow_absent_fusion = getattr(args, "allow_no_object_memory_fusion", False)
     if type(allow_absent_fusion) is not bool:
         raise ValueError("No-object fusion ablation flag must be boolean")
@@ -195,10 +206,10 @@ def train(args):
         row.get("initialization_mode", "mask_reprompt") for row in rows
     }
     if len(capture_init_modes) != 1 or not capture_init_modes <= {
-            "direct_prompt", "mask_reprompt"}:
+            "direct_prompt", "mask_reprompt", "single_image_box"}:
         raise ValueError("Training captures disagree on prompt initialization")
     capture_initialization_mode = next(iter(capture_init_modes))
-    captures = []
+    capture_paths = []
     producer_sha = sha256(Path(__file__).resolve().parents[1] / "scripts/capture_lean_memory_train.py")
     for row in rows:
         if row.get("capture_source_sha256") != producer_sha:
@@ -208,17 +219,18 @@ def train(args):
         if (row.get("video_id") != obj["video_id"]
                 or row.get("frame_index") != obj["frame_index"]):
             raise ValueError("Manifest frame does not match capture provenance")
-        captures.append(obj)
-    if not captures:
+        capture_paths.append(path)
+    if not capture_paths:
         raise ValueError("At least one genuine TRAIN capture is required")
-    teacher_feasibility = audit_teacher_feasibility(captures, config)
+    teacher_feasibility = audit_teacher_feasibility(
+        (read_capture(path, config) for path in capture_paths), config)
     # A hard no-object gate makes the adapter output exactly native memory
     # for predicted-absent captures. Their teacher loss is independent of
     # adapter weights, so they cannot supply useful training gradients.
     trainable_capture_count = sum(
-        bool((c["object_score_logits"].reshape(-1) > 0).all().item())
-        for c in captures
-    ) if config.preserve_native_no_object else len(captures)
+        bool((read_capture(path, config)["object_score_logits"].reshape(-1) > 0).all().item())
+        for path in capture_paths
+    ) if config.preserve_native_no_object else len(capture_paths)
     if not trainable_capture_count:
         raise ValueError(
             "No learnable memory captures: every predicted object is absent "
@@ -231,10 +243,10 @@ def train(args):
     steps = 0
     skipped_absent_updates = 0
     for epoch in range(args.epochs):
-        order = list(range(len(captures)))
+        order = list(range(len(capture_paths)))
         random.Random(args.seed + epoch).shuffle(order)
         for index in order:
-            c = captures[index]
+            c = read_capture(capture_paths[index], config)
             if (config.preserve_native_no_object
                     and not bool((c["object_score_logits"].reshape(-1) > 0).all().item())):
                 skipped_absent_updates += 1
@@ -285,7 +297,7 @@ def train(args):
         "seed": args.seed,
         "lr": args.lr,
         "preservation_weight": args.preservation_weight,
-        "capture_count": len(captures),
+        "capture_count": len(capture_paths),
         "trainable_capture_count": trainable_capture_count,
         "skipped_predicted_absent_updates": skipped_absent_updates,
         "source_groups": before["train_source_groups"],
@@ -310,7 +322,7 @@ def train(args):
         "split_file_sha256": sha256(partition),
         "implementation_sha256": payload["implementation_sha256"],
         "training_source_sha256": payload["training_source_sha256"],
-        "capture_count": len(captures),
+        "capture_count": len(capture_paths),
         "trainable_capture_count": trainable_capture_count,
         "skipped_predicted_absent_updates": skipped_absent_updates,
         "last_train_loss": losses[-1],
@@ -340,7 +352,7 @@ def main(argv=None):
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument("--preservation-weight", type=float, default=0.1)
     p.add_argument("--seed", type=int, default=20261120)
-    p.add_argument("--device", choices=("cpu", "cuda", "mps"), default="cpu")
+    p.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
     result = train(p.parse_args(argv))
     print(json.dumps(result, indent=2))
 

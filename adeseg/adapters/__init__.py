@@ -1,1 +1,1 @@
-"""Trainable adapters, separate from pretrained backbone implementations."""
+"""Trainable adapters for the Lean-SAM2 memory-fusion path."""

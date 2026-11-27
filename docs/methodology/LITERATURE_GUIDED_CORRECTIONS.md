@@ -50,40 +50,24 @@ source-bound checkpoints when comparing outcomes.
    Supports distinguishing bank write, read, compression, and long-term
    retention. It does not establish that our enriched SAM2 bank is superior.
 
-## Corrected initialization: same pinned Lean model, two testable paths
+## Current initialization: one box-free prompt path
 
-Primary direct mode:
-
-\`\`\`text
-image -> YOLO box -> frozen FGPI points from Lean early FPN
-                      | 
-                add_new_points_or_box(...)
-                      |
-             native SAM2 decoder + conditioning state
-                      |
-           native or enriched future memory
-\`\`\`
-
-Control (legacy mask-reprompt handoff):
+The active path is:
 
 \`\`\`text
-image -> YOLO box + FGPI points -> initial mask logits
-           -> thresholded binary PNG
-           -> add_new_mask(...) in a NEW video session
-           -> independent conditioning state
+image -> Lean early FPN -> box-free FGPI points
+                             |
+                       add_new_points(..., box=None)
+                             |
+                    native SAM2 decoder + state
+                             |
+                     native or enriched memory
 \`\`\`
 
-They share detector boxes, frames, backbone, frozen export and GT-free
-initialization. They do NOT have equivalent learned object pointers.
-The frozen binary initial mask is retained as an integrity witness:
-replaying the direct prompt must reproduce it bit-for-bit in the pinned
-environment or the run fails. The saved original-resolution direct box
-and point coordinates are validated against the source JPEG.
-
-**Important:** training capture and DEV/TEST propagation MUST have the
-same \`--initialization-mode\`. Checkpoints authenticate the mode. Run both
-direct and mask modes as independently trained controls, not by switching
-an adapter after training.
+The frozen binary mask is retained as an integrity witness. Optional YOLO
+output is recorded only as independent admission evidence and is never a
+decoder box. Training capture and DEV/TEST propagation use the same frozen
+box-free prompt contract.
 
 ## Corrected TRAIN teacher: GT-consistent object presence
 

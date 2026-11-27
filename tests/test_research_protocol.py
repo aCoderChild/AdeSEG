@@ -17,7 +17,7 @@ def make_protocol(tmp_path, experiment_id="baseline", prompt="oracle_mask"):
     checkpoint.write_bytes(b"checkpoint")
     spec = {
         "schema_version": 1, "experiment_id": experiment_id,
-        "track": "medsam2_highres", "dataset": {
+        "track": "medsam2_native", "dataset": {
             "name": "toy", "manifest": {
                 "path": "manifest.jsonl", "sha256": hashlib.sha256(manifest.read_bytes()).hexdigest()}},
         "checkpoint": {"path": "backbone.pt", "sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest()},
@@ -37,7 +37,7 @@ def make_protocol(tmp_path, experiment_id="baseline", prompt="oracle_mask"):
 
 def test_protocol_detects_asset_tampering(tmp_path):
     path = make_protocol(tmp_path)
-    assert verify_protocol(path)[1]["track"] == "medsam2_highres"
+    assert verify_protocol(path)[1]["track"] == "medsam2_native"
     (tmp_path / "backbone.pt").write_bytes(b"tampered")
     with pytest.raises(ValueError, match="SHA256"):
         verify_protocol(path)

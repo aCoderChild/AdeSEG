@@ -4,15 +4,25 @@ from __future__ import annotations
 
 
 def _resolve_device(device: str):
-    import torch
+    from adeseg.device import resolve_device
 
-    if device == "auto":
-        if torch.cuda.is_available():
-            return "cuda"
-        if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
-            return "mps"
-        return "cpu"
-    return device
+    return resolve_device(device)
+
+
+def _resolve_model_config(model_cfg: str) -> str:
+    """Return a config name addressable from the vendored Hydra package.
+
+    The project contracts historically record the short filename
+    ``sam2.1_hiera_t512.yaml``.  MedSAM2's Hydra config module exposes that
+    file below ``configs/``, so normalize the short form at this boundary
+    while still accepting an already-qualified config name.
+    """
+    if not isinstance(model_cfg, str) or not model_cfg.strip():
+        raise ValueError("MedSAM2 model config must be a non-empty string")
+    config = model_cfg.strip()
+    if "/" not in config:
+        config = f"configs/{config}"
+    return config
 
 
 def build_video_predictor(
@@ -34,7 +44,7 @@ def build_video_predictor(
 
     device = _resolve_device(device)
     model = build_sam2_video_predictor(
-        model_cfg,
+        _resolve_model_config(model_cfg),
         str(checkpoint),
         device=device,
         apply_postprocessing=apply_postprocessing,

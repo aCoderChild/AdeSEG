@@ -19,6 +19,7 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 
+from adeseg.device import resolve_device
 from datasets.video import load_manifest
 from scripts import run_cmsa_polypgen as historical
 
@@ -65,6 +66,7 @@ def image_size_index(manifest):
 
 
 def run(args):
+    args.device = resolve_device(args.device)
     native_images = image_size_index(args.manifest)
     old_dataset = historical.author_dataset
     old_author = historical.load_author
@@ -126,7 +128,7 @@ def main():
     parser.add_argument(
         "--manifest", type=Path,
         default=historical.ROOT / "data/polypgen_sequence.jsonl")
-    parser.add_argument("--device", choices=("cpu", "mps", "cuda"), default="cpu")
+    parser.add_argument("--device", choices=("auto", "cpu", "mps", "cuda"), default="auto")
     parser.add_argument(
         "--normalization", choices=("released", "channel"),
         default="released")

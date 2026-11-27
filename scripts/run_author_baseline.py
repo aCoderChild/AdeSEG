@@ -25,6 +25,7 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from adeseg.device import resolve_device
 from datasets.io import load_label_mask
 from datasets.video import load_manifest, stage_frames
 from evaluation.davis2017.metrics import db_eval_boundary
@@ -50,6 +51,7 @@ for variant in ("sam2_zero", "sam2_region", "sam2_shuffled"):
 
 def build_author_predictor(args, repo):
     """Fresh author model prevents cross-sequence Kalman/cache state leakage."""
+    device = resolve_device(args.device)
     torch.manual_seed(20261021)
     if args.method == "lean":
         sys.path.insert(0, str(repo / "tools"))
@@ -69,7 +71,7 @@ def build_author_predictor(args, repo):
                 "--bypass_ckpt",
                 str(repo / "checkpoints/bypass_bottleneck_base.pth"),
                 "--device",
-                args.device,
+                device,
                 "--force_fp32",
             ]
         )
@@ -91,7 +93,7 @@ def build_author_predictor(args, repo):
             else MODEL_CONFIG
         )
         model = build_sam2_video_predictor(
-            config, str(args.checkpoint), device=args.device, apply_postprocessing=False
+            config, str(args.checkpoint), device=device, apply_postprocessing=False
         )
         if args.method == "samurai" and not model.samurai_mode:
             raise RuntimeError("SAMURAI mode is disabled")
@@ -101,9 +103,9 @@ def build_author_predictor(args, repo):
     return model
 
 
-def source_identity(method):
+def source_identity(method, checkout=None):
     relative, revision = REPOSITORIES[method]
-    repo = ROOT / relative
+    repo = ROOT / relative if checkout is None else Path(checkout).resolve(strict=True)
     actual = subprocess.check_output(
         ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -394,7 +396,7 @@ def main():
         "--manifest", type=Path, default=ROOT / "data/polypgen_sequence.jsonl"
     )
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--device", choices=("cpu", "mps", "cuda"), default="mps")
+    parser.add_argument("--device", choices=("auto", "cpu", "mps", "cuda"), default="auto")
     parser.add_argument(
         "--smoke",
         action="store_true",
@@ -410,6 +412,7 @@ def main():
         help="Explicit smoke sequences; defaults to seq2/seq3; full cohort unchanged",
     )
     args = parser.parse_args()
+    args.device = resolve_device(args.device)
     repo, revision = source_identity(args.method)
     identity = signature(args, repo, revision)
     if args.method == "sam2_zero" and args.smoke:

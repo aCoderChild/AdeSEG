@@ -5,7 +5,7 @@
 modify native SAM2 image/memory encoders, decoder, TAMP, TCIM or TARR.
 
 See also [literature-guided architecture corrections](../methodology/LITERATURE_GUIDED_CORRECTIONS.md)
-for the verified native box/FGPI prompt path, GT-consistent teacher
+for the verified native box-free FGPI prompt path, GT-consistent teacher
 object-presence, and separate synchronized timing benchmark.
 
 See also the [source-level architectural and mathematical audit](../methodology/LEAN_MEMORY_ENRICHMENT_AUDIT.md)
@@ -114,8 +114,8 @@ Compare GT-empty false alarms explicitly.
 3. Verify the PolypGen label-ID 1 masks, correct frame ordering, and complete
    source-frame identifiers.
 4. Export automatic prompt masks once on images *without* reading test GT.
-   Freeze the prompt manifest and SHA256 hashes. Exclude no-detection videos
-   explicitly; report coverage.
+   Freeze the prompt manifest and SHA256 hashes. Keep videos without YOLO
+   detections because FGPI is box-free; report detector-evidence coverage.
 5. Use an annotation-bearing TRAIN manifest only for capture; use
    **image-only** manifests for inference; open held-out labels **only** in
    `score_lean_memory_ablations.py`.
@@ -317,12 +317,12 @@ The original capture producer uses `$GROUP_MAP` covering TRAIN videos;
 `$GROUP_MAP_ALL` must cover **every** TRAIN/DEV/TEST video. Neither file
 is allowed to assign the same real patient to different declared groups.
 
-### 1. Same-backbone YOLO → FGPI / box-only prompt producer
+### 1. Same-backbone box-free FGPI prompt producer
 
-The formerly missing connection to the active Lean-SAM2 Hiera-B+ backbone
-is now implemented as an independently authenticated stage. It **does not**
-embed YOLO inference into the memory-propagation loop; it exports frozen
-automatic first-frame masks for downstream identical-memory comparisons.
+The acquisition stage uses the active Lean-SAM2 Hiera-B+ early features. It
+exports frozen automatic first-frame masks for downstream identical-memory
+comparisons. FGPI always selects points without a box and calls the native
+decoder with `box=None`.
 
 ```bash
 export DETECTOR=/path/to/polyp_yolo.pt
@@ -344,7 +344,7 @@ for SPLIT in train dev test; do
     --detections "$OUT/yolo_$SPLIT.jsonl" \
     --detector-checkpoint "$DETECTOR" --detector-sha256 "$DETECTOR_SHA" \
     --checkpoint "$BACKBONE" --checkpoint-sha256 "$BACKBONE_SHA" \
-    --mode fgpi --split "$SPLIT" --device "$DEVICE" \
+    --acquisition-checkpoint "$ACQUISITION" --split "$SPLIT" --device "$DEVICE" \
     --output "$OUT/lean_prompts_$SPLIT"
 done
 
@@ -355,16 +355,10 @@ export TEST_PROMPTS="$OUT/lean_prompts_test/frozen_prompts.jsonl"
 
 **Important:** `--target-class 0` above is an **example only**. Use the
 actual detector class ID for polyps, verified from its training schema.
-The exporter verifies original image coordinates, first eligible YOLO box,
-native 32/64/256 projected FPN levels, joint box+points or box-only prompt
-behavior, native initialization-logit geometry and a nonempty binary mask.
-No-detection and empty-initialization videos are explicitly counted in the
-prompt-producer receipt.
-
-For the RQ1 comparison, run a **separate** `--mode box_only` export with
-the same YOLO detections and compare initial-mask coverage and accuracy.
-Do **not** substitute its prompts within a fusion-vs-native ablation;
-those must use the exact same frozen prompt manifest.
+The exporter verifies source-image geometry, native projected FPN levels,
+box-free point provenance, native initialization-logit geometry and a
+nonempty binary mask. Detector evidence, when supplied, is recorded only in
+the soft-admission receipt.
 
 For publication-oriented DEV runs, add
 `--require-verified-prompt-producer` to memory-fusion inference.

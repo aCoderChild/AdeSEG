@@ -8,6 +8,37 @@ from datasets.video import load_manifest
 from scripts.infer_med_video import sha256
 
 
+def load_detector_records(path, videos):
+    """Load authenticated YOLO rows keyed by video while pinning source images."""
+    path = Path(path).resolve(strict=True)
+    mapping, seen = {}, set()
+    source_indexes = {
+        video: {frame.frame_index: frame for frame in frames}
+        for video, frames in videos.items()
+    }
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        required = {"video_id", "frame_index", "box_xyxy", "confidence", "image_sha256"}
+        if not isinstance(record, dict) or set(record) != required:
+            raise ValueError(f"Detection row {number}: unexpected or missing fields")
+        name, index = record["video_id"], record["frame_index"]
+        if (name not in source_indexes or type(index) is not int
+                or index not in source_indexes[name] or (name, index) in seen):
+            raise ValueError(f"Detection row {number}: unknown or duplicate video frame")
+        seen.add((name, index))
+        if record["image_sha256"] != sha256(source_indexes[name][index].image_path):
+            raise ValueError(f"Detection source image SHA256 mismatch: {name}:{index}")
+        if (type(record["confidence"]) not in (int, float)
+                or not 0 <= record["confidence"] <= 1):
+            raise ValueError("Detector confidence must be in [0,1]")
+        mapping.setdefault(name, []).append(record)
+    for name in mapping:
+        mapping[name].sort(key=lambda row: row["frame_index"])
+    return mapping
+
+
 def verify_detection_export(manifest, detections, detector_checkpoint, *,
                             split, image_only_manifest=False):
     manifest=Path(manifest).resolve(strict=True)
@@ -54,6 +85,22 @@ def verify_detection_export(manifest, detections, detector_checkpoint, *,
     lines=[r for r in detections.read_text(encoding="utf-8").splitlines() if r.strip()]
     if row["total_frames"]!=expected_total or row["detected_frames"]!=len(lines):
         raise ValueError("Frozen YOLO export frame population differs")
-    return {"metadata_path":metadata,"metadata_sha256":sha256(metadata),
+    receipt = {"metadata_path":metadata,"metadata_sha256":sha256(metadata),
             "target_class":row["target_class"],"detected_frames":len(lines),
             "total_frames":expected_total}
+    if "processed_frames_per_video" in row:
+        counts = row["processed_frames_per_video"]
+        if (not isinstance(counts, dict) or counts.keys() != videos.keys()
+                or any(type(counts[name]) is not int or not 1 <= counts[name] <= len(frames)
+                       for name, frames in videos.items())):
+            raise ValueError("Invalid processed YOLO frame counts")
+        prefix = {(name, frame.frame_index) for name, frames in videos.items()
+                  for frame in frames[:counts[name]]}
+        for line in lines:
+            detection = json.loads(line)
+            key = (detection["video_id"], detection["frame_index"])
+            if key not in prefix:
+                raise ValueError("Detection row is outside the processed YOLO prefix or duplicated")
+            prefix.remove(key)
+        receipt["processed_frames_per_video"] = counts
+    return receipt

@@ -6,13 +6,11 @@ AdeSEG contains two distinct methodological tracks. The **current multiscale
 temporal-memory experiment** enriches the final mask-conditioned SAM2 memory
 representation using two earlier image/FPN feature levels, preserving the
 native memory-grid shape and retaining native Lean-SAM2 TAMP/TCIM/TARR.
-The current experiment starts from GT-free **frozen YOLO/FGPI prompts**.
-The [same-backbone Lean YOLO/FGPI exporter](scripts/export_lean_fgpi_prompts.py)
-now freezes both the original detector box plus feature-guided points
-**and** the binary first-frame mask. The primary recommended mode
-`--initialization-mode direct_prompt` replays the actual original box/point
-decoder path into a fresh video session; `mask_reprompt` remains a
-separate representation-changing control. TRAIN capture and evaluation
+The current experiment starts from GT-free **frozen box-free FGPI prompts**.
+The [same-backbone Lean FGPI exporter](scripts/export_lean_fgpi_prompts.py)
+freezes learned positive and negative points, the first-frame mask, and the
+soft admission receipt. The primary `--initialization-mode direct_prompt`
+replays the native point-prompt decoder path into a fresh video session. TRAIN capture and evaluation
 must use the same mode. This is a staged code path, **not yet GPU-validated
 end-to-end performance**. Segmentation improvements
 and clinical adenoid applicability have not been established.
@@ -35,9 +33,8 @@ before interpreting results or adapting existing experiments.
 
 ## Active Lean-SAM2 memory-write pipeline
 
-This is the **implemented memory-fusion experiment**; the detector/FGPI
-initialization step remains **external** and supplies a frozen automatic
-mask prompt.
+The standalone memory-fusion experiment uses frozen automatic FGPI prompts
+prepared by the acquisition exporter.
 
 ```mermaid
 flowchart TD
@@ -64,59 +61,24 @@ by default. Its output memory channels and positional encoding are
 unchanged, although subsequent attention and native retention
 decisions can change. See [the method](docs/methodology/OVERVIEW.md).
 
-### Historical FGPI / RMFA / TTMR proposal
+### Integrated FGPI and modified-TAMP evaluation
 
-The following independently developed modules belong to the older proposed
-architecture. They are **not all active together** in the multiscale
-memory-enrichment runner:
-
-| Contribution | Problem addressed | Mechanism |
-|---|---|---|
-| **FGPI — Feature-Guided Prompt Initialization** | Ambiguous initial target localization | YOLO box + early-feature pseudo-target anchors + positive/negative point prompts |
-| **RMFA — Region-Aware Multistage Feature Aggregation** | Weak foreground/background and boundary discrimination | Early/deep feature fusion, region-aware channel attention, residual mask-logit refinement |
-| **TTMR — Target-Aware Temporal Memory Refinement** | Redundant or drifting historical information | Target-conditioned token scoring, diversity penalties, temporal retention under fixed memory budget |
-
-## Historical proposed architecture (not an end-to-end verified pipeline)
-
-```mermaid
-flowchart TD
-    X["Colonoscopy video frame"] --> D["YOLO lesion detection"]
-    X --> E["SAM 2 image features"]
-    D --> F["FGPI: box-conditioned pseudo-target anchors"]
-    E --> F
-    F --> P["SAM 2 joint box + point prompt encoding"]
-    P --> L["Lean-SAM2 temporal propagation"]
-    X --> L
-    L --> N["Native segmentation logits"]
-    E --> R["RMFA: multiscale region-aware features"]
-    L --> R
-    N --> R
-    R --> O["Residual mask refinement"]
-    L --> M["Native Lean-SAM2 memory"]
-    M --> T["TTMR: target-aware token selection"]
-    T -. "live integration proposed" .-> L
-    O --> Y["Video polyp segmentation"]
-```
-
-**The diagram above is an archived research proposal, not the current
-executable pipeline.** FGPI's video runner uses MedSAM2 Hiera-T, while
-memory-fusion inference uses Lean-SAM2 Hiera-B+. RMFA is an output-logit
-refiner and TTMR is an additional proposed selector; neither is silently
-enabled in the active Lean memory-fusion experiment. See the
-[current method and validation status](docs/methodology/OVERVIEW.md).
+The PolypGen runner freezes the first admitted mask from box-free FGPI
+points. Optional YOLO output contributes independent soft-admission evidence.
+The frozen mask seeds TAMP anchors. Lean-SAM2 Hiera-B+ propagates with
+TAMP/TCIM/TARR and a single fixed-budget retention step. An optional fusion
+checkpoint enriches memory writes. See the [video evaluation command](scripts/README.md#fgpi-and-modified-tamp-video-evaluation).
 
 ## Repository organization
 
 ```text
 AdeSEG/
 ├── adeseg/
-│   ├── modules/           # Canonical FGPI, RMFA, TTMR research modules
-│   │   ├── fgpi/          # pseudo-target anchors + joint prompts
-│   │   ├── rmfa.py        # source-compatible learned refinement API
-│   │   └── ttmr/          # causal temporal selection policy
+│   ├── modules/           # Research modules
+│   │   └── fgpi/          # box-free point acquisition and prompt bridge
 │   ├── prompts/           # backward-compatible import aliases only
 │   ├── adapters/          # spatial refinement adapters
-│   ├── memory/            # spatial RoPE, Lean anchors + TTMR compat alias
+│   ├── memory/            # spatial RoPE and Lean memory utilities
 │   ├── backbones/         # Lean-SAM2 / MedSAM2 model interfaces
 │   ├── inference/         # mask and memory routing integrations
 │   ├── losses/            # supervised and preservation objectives
@@ -142,8 +104,7 @@ The implementation files under `modeling/` are intentionally not renamed or dupl
 [**Current architecture and scope**](docs/methodology/OVERVIEW.md) ·
 [**Memory-fusion experiment commands**](docs/experiments/LEAN_MEMORY_FUSION_PREFLIGHT.md) ·
 [FGPI](docs/methodology/FGPI.md) ·
-[RMFA](docs/methodology/RMFA.md) ·
-[TTMR](docs/methodology/TTMR.md) ·
+[TAMP](docs/methodology/TAMP.md) ·
 [Experiment strategy](docs/experiments/PLAN.md)
 
 ```bash
@@ -153,19 +114,25 @@ python -m pip install -r requirements.txt
 
 python -m pytest -q tests
 python -m scripts.export_yolo_detections --help
-python -m scripts.infer_fgpi_video --help
-python -m scripts.train_lean --help
+python -m scripts.evaluate_fgpi_tamp_video --help
 ```
 
 [CLI and reproduction guide](scripts/README.md) · [Validation and infrastructure](docs/VERIFICATION.md)
+
+### Apple Silicon device selection
+
+General inference and training entrypoints accept `--device auto` (the
+default), which selects CUDA when available, then Apple MPS, then CPU. On a
+Mac with MPS, the resolved device is recorded as `mps`; `--device mps` remains
+available when an explicit accelerator declaration is required. CUDA-only
+profiling and GPU preflight tools intentionally keep their CUDA requirement.
 
 ## Experimental multiscale memory enrichment (separate study track)
 
 The repository also contains an experimental **early-FPN to mask-conditioned
 temporal-memory adapter** for Lean-SAM2. It enriches memory on write, retains
 native memory tensor geometry, and uses native TAMP pruning on later reads.
-This is distinct from the original output-mask RMFA refiner and the offline
-TTMR selection study; improvements have **not** been established.
+Held-out improvements remain unverified.
 
 For reproducible matched ablations, source provenance, and GPU/DEV preflight,
 see [Lean memory-fusion experiment protocol](docs/experiments/LEAN_MEMORY_FUSION_PREFLIGHT.md)

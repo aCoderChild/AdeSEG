@@ -1,0 +1,217 @@
+"""Apply FGPI to propagated masks before Lean-SAM2 writes spatial memory."""
+
+from contextlib import contextmanager
+
+import numpy as np
+from PIL import Image
+import torch
+import torch.nn.functional as F
+
+from adeseg.modules.fgpi.acquisition import (
+    clustered_candidates, early_image_feature, visible_field_mask,
+)
+
+
+@contextmanager
+def route_fgpi_memory(predictor, state, head):
+    """Use FGPI logits for propagation memory while emitting the native mask."""
+    name = "_encode_memory_in_output"
+    if name in vars(predictor):
+        raise RuntimeError("A pre-memory writer is already installed")
+    encode = getattr(predictor, name)
+    writes = []
+
+    def write(current_vision_feats, feat_sizes, point_inputs, run_mem_encoder,
+              high_res_masks, object_score_logits, current_out):
+        if run_mem_encoder and point_inputs is None:
+            (frame_idx, (_, backbone)), = state["cached_features"].items()
+            foreground = head(early_image_feature(backbone))["foreground_logits"]
+            high_res_masks = F.interpolate(
+                foreground.to(high_res_masks), size=high_res_masks.shape[-2:],
+                mode="bilinear", align_corners=False)
+            if not torch.isfinite(high_res_masks).all():
+                raise FloatingPointError("Nonfinite FGPI memory mask")
+            writes.append(frame_idx)
+        return encode(current_vision_feats, feat_sizes, point_inputs,
+                      run_mem_encoder, high_res_masks, object_score_logits, current_out)
+
+    setattr(predictor, name, write)
+    try:
+        yield writes
+    finally:
+        delattr(predictor, name)
+
+
+class FGPIRecovery:
+    """Reject unsupported masks and retry with current-frame point prompts."""
+
+    def __init__(self, predictor, head, gate, *, viewport=None):
+        from sam2.modeling.sam2_base import SAM2Base
+
+        if not predictor.directly_add_no_mem_embed:
+            raise RuntimeError("FGPI recovery requires SAM2's direct no-memory embedding")
+        self.predictor = predictor
+        self.decode_heads = SAM2Base._forward_sam_heads.__get__(predictor)
+        self.head = head
+        self.gate = gate
+        self.viewport = viewport
+        self.events = []
+        self.reference_feature = None
+        self.reference_centroid = None
+        self.uncertain_streak = 0
+
+    @contextmanager
+    def before_memory_write(self, state, frames):
+        predictor = self.predictor
+        encode = predictor._encode_memory_in_output
+
+        def encode_checked(current_vision_feats, feat_sizes, point_inputs,
+                           run_mem_encoder, high_res_masks, object_score_logits, current_out):
+            if run_mem_encoder and point_inputs is None:
+                (index, (_, backbone)), = state["cached_features"].items()
+                high_res_masks, object_score_logits, run_mem_encoder = self._check_mask(
+                    state, frames[index], backbone, high_res_masks, object_score_logits, current_out)
+            return encode(current_vision_feats, feat_sizes, point_inputs, run_mem_encoder,
+                          high_res_masks, object_score_logits, current_out)
+
+        predictor._encode_memory_in_output = encode_checked
+        try:
+            yield
+        finally:
+            del predictor._encode_memory_in_output
+
+    def _check_mask(self, state, frame, backbone, masks, presence, output):
+        predictor = self.predictor
+        early = early_image_feature(backbone)
+        evidence = self.head(early)
+        objectness = float(evidence["objectness_logits"].sigmoid().item())
+        with Image.open(frame.image_path) as image:
+            rgb = image.convert("RGB")
+            if self.viewport is not None:
+                rgb = rgb.crop(self.viewport)
+            visible = visible_field_mask(np.asarray(rgb))
+
+        visible_tensor = torch.as_tensor(visible, device=masks.device)
+        visible_tensor = F.interpolate(
+            visible_tensor[None, None].float(), size=masks.shape[-2:], mode="nearest"
+        ).bool()
+        masks = torch.where(visible_tensor, masks, torch.full_like(masks, -32))
+        stats = self._mask_stats(early, masks, visible)
+        mask_area = stats["area"]
+        present = objectness >= self.gate.objectness
+        similarity, centroid_jump = self._identity_scores(stats)
+        trusted = (present and self.gate.min_area <= mask_area <= self.gate.max_area
+                   and similarity >= self.gate.min_appearance_similarity
+                   and centroid_jump <= self.gate.max_centroid_jump)
+        if trusted:
+            self._remember(stats)
+            self.uncertain_streak = 0
+            output["pred_masks"] = F.interpolate(
+                masks, size=output["pred_masks"].shape[-2:], mode="nearest"
+            )
+            output["pred_masks_high_res"] = masks
+            output["object_score_logits"] = presence
+            self._update_swr_signal(output, presence)
+            return masks, presence, True
+
+        recovered = self._reacquire(state, backbone, early, evidence, visible) if present else None
+        self.events.append({
+            "frame_index": frame.frame_index,
+            "native_area_over_visible_field": mask_area,
+            "fgpi_presence": objectness,
+            "appearance_similarity": similarity,
+            "centroid_jump": centroid_jump,
+            "uncertainty_streak": self.uncertain_streak + 1,
+            "decision": "reacquired" if recovered is not None else "skipped_memory",
+        })
+        self.uncertain_streak += 1
+        if recovered is None:
+            output["pred_masks"] = torch.full_like(output["pred_masks"], -32)
+            masks = torch.full_like(masks, -32)
+            presence = torch.full_like(presence, -32)
+            output["obj_ptr"] = predictor.no_obj_ptr.to(output["obj_ptr"])
+        else:
+            candidate, candidate_stats = recovered
+            _, _, _, output["pred_masks"], masks, output["obj_ptr"], presence = candidate
+            self._remember(candidate_stats)
+            self.uncertain_streak = 0
+        output["pred_masks_high_res"] = masks
+        output["object_score_logits"] = presence
+        # TARR consumes the latest decoder mask and presence on the next frame.
+        self._update_swr_signal(output, presence)
+        return masks, presence, recovered is not None
+
+    def _mask_stats(self, early, masks, visible):
+        mask = masks > 0
+        visible_tensor = torch.as_tensor(visible, device=masks.device)
+        visible_tensor = F.interpolate(
+            visible_tensor[None, None].float(), size=masks.shape[-2:], mode="nearest"
+        ).bool()
+        mask = mask & visible_tensor
+        area = float(mask.float().mean().item())
+        if not mask.any():
+            return {"area": area, "feature": None, "centroid": None}
+        yx = torch.nonzero(mask[0, 0], as_tuple=False).float()
+        centroid = yx[:, [1, 0]].mean(0) / yx.new_tensor(
+            [mask.shape[-1], mask.shape[-2]]).clamp_min(1)
+        feature_mask = F.interpolate(mask.float(), size=early.shape[-2:], mode="nearest")
+        feature = (early * feature_mask).sum(dim=(2, 3)) / feature_mask.sum(dim=(2, 3)).clamp_min(1)
+        feature = F.normalize(feature, dim=1)[0].detach()
+        return {"area": area, "feature": feature, "centroid": centroid.detach()}
+
+    def _identity_scores(self, stats):
+        if self.reference_feature is None or stats["feature"] is None:
+            return 1.0, 0.0
+        similarity = float(torch.dot(self.reference_feature, stats["feature"]).item())
+        centroid_jump = float(torch.linalg.vector_norm(
+            self.reference_centroid - stats["centroid"]).item())
+        return similarity, centroid_jump
+
+    def _remember(self, stats):
+        if stats["feature"] is not None:
+            self.reference_feature = stats["feature"]
+            self.reference_centroid = stats["centroid"]
+
+    def _update_swr_signal(self, output, presence):
+        predictor = self.predictor
+        if not hasattr(predictor, "mem_info"):
+            return
+        if predictor.mem_info["mask_region"]:
+            predictor.mem_info["mask_region"][-1] = predictor._maybe_dilate_swr_mask(
+                output["pred_masks"])
+        if predictor.mem_info["obj_scores"]:
+            predictor.mem_info["obj_scores"][-1] = presence.detach()
+
+    def _reacquire(self, state, backbone, early, evidence, visible):
+        predictor = self.predictor
+        h, w = visible.shape
+        prompts = clustered_candidates(
+            self.head, early, (h, w), gate=self.gate, eligible_mask=visible, output=evidence)
+        levels = backbone["backbone_fpn"][-predictor.num_feature_levels:]
+        features = levels[-1] + predictor.no_mem_embed.reshape(1, -1, 1, 1)
+        best = None
+        best_stats = None
+        best_iou = float("-inf")
+        for prompt in prompts.values():
+            coords = early.new_tensor(prompt["point_coords"], dtype=torch.float32)
+            coords *= predictor.image_size / coords.new_tensor([w, h])
+            points = {
+                "point_coords": coords.unsqueeze(0),
+                "point_labels": torch.tensor(
+                    [prompt["point_labels"]], dtype=torch.int32, device=early.device),
+            }
+            candidate = self.decode_heads(
+                features, point_inputs=points, high_res_features=levels[:-1] or None,
+                multimask_output=predictor._use_multimask(True, points))
+            _, logits = predictor._get_orig_video_res_output(state, candidate[3])
+            candidate_stats = self._mask_stats(early, logits, visible)
+            area = candidate_stats["area"]
+            predicted_iou = float(candidate[2].max())
+            similarity, centroid_jump = self._identity_scores(candidate_stats)
+            score = predicted_iou * similarity
+            if (self.gate.min_area <= area <= self.gate.max_area
+                    and similarity >= self.gate.min_appearance_similarity
+                    and centroid_jump <= self.gate.max_centroid_jump
+                    and score > best_iou):
+                best, best_stats, best_iou = candidate, candidate_stats, score
+        return (best, best_stats) if best is not None else None

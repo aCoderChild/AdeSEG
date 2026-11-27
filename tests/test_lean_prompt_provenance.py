@@ -27,10 +27,15 @@ def artifacts(tmp_path):
         "frozen_prompt_manifest_sha256": file_sha256(prompts),
         "source_video_count": 2,
         "promptable_video_count": 1,
-        "mode": "fgpi", "split": "dev",
+        "mode": "box_free", "split": "dev",
+        "acquisition_checkpoint_sha256": "c" * 64,
+        "acquisition_provenance": {
+            "backbone_sha256": model_digest,
+            "lean_source_revision": "b" * 40,
+        },
         "per_video": {
             "with_prompt": {"status": "completed"},
-            "missing_detection": {"status": "no_detection"},
+            "deferred": {"status": "learned_abstain"},
         },
     }
     path = prompts_dir / "receipt.json"
@@ -70,7 +75,7 @@ def test_producer_coverage_and_method_are_authenticated(tmp_path):
     with pytest.raises(ValueError, match="coverage receipt"):
         check(manifest, prompts, count=2)
     row = json.loads(receipt.read_text())
-    row["per_video"]["missing_detection"]["status"] = "completed"
+    row["per_video"]["deferred"]["status"] = "completed"
     receipt.write_text(json.dumps(row))
     with pytest.raises(ValueError, match="coverage receipt"):
         check(manifest, prompts)

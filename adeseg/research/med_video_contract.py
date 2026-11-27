@@ -2,7 +2,7 @@
 
 The legacy research protocol schema is retained. This strict specialization
 requires explicit model_config, label_id, and a frozen prompt-manifest file.
-It is used by inference, evaluation, comparison and GPU preflight.
+It is used by inference, evaluation and GPU preflight.
 """
 from __future__ import annotations
 
@@ -55,8 +55,8 @@ def encode_prompt_records(rows):
 def load_med_video_contract(path, *, expected_backbone_sha256=None):
     """Verify source file bytes, selected oracle frames and fixed evaluation rules."""
     path, spec, evidence = verify_protocol(path)
-    if spec["track"] != "medsam2_highres":
-        raise ValueError("Med video contract requires medsam2_highres track")
+    if spec["track"] not in ("medsam2_native", "medsam2_highres"):
+        raise ValueError("Med video contract requires a MedSAM2 video track")
     if spec["split"] not in ("dev", "test"):
         raise ValueError("Video evaluation requires dev/test split")
     if spec["initialization"] != {"source": "oracle_mask", "prompt_budget": 1}:

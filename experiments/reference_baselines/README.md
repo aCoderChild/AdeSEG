@@ -1,6 +1,6 @@
 # Reference models and comparison infrastructure
 
-This directory contains source/checkpoint identification and evaluators for **reference** segmentation methods. It does not define FGPI, RMFA or TTMR.
+This directory contains source/checkpoint identification and evaluators for **reference** segmentation methods.
 
 | Model family | Code provenance |
 |---|---|

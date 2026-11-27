@@ -23,15 +23,8 @@ memory-enrichment model on the SAME videos and frozen initialization masks.
 | **B0 native** | OFF | Lean TAMP | Yes, with data and author checkpoint |
 | **B1 identity** | Zero-initialized no-op | Lean TAMP | Yes, with data and author checkpoint |
 | **B2 fusion** | **Trained early-feature memory fusion** | Lean TAMP | Needs authenticated trained fusion checkpoint |
-| B3 scoring-only | OFF | Multiscale token scoring | **Not** an integrated video arm; shadow selection only |
-| B4 fusion+scoring | Trained fusion | Multiscale scoring | **Not** implemented as integrated video arm |
-| R0 RMFA output | Output-only logit refiner | Lean TAMP | Historical separate controlled runner |
-| R1 RMFA memory-mask | Mask feedback to native encoder | Lean TAMP | Historical separate controlled runner |
 
-Do **not** enter the historical 0.742071 Lean result as B2, nor mix the
-four-video RMFA numbers and eight-video pooled-score numbers in the same
-matched-run effect size. Those used different samples/prompts and were
-exploratory.
+The historical 0.742071 Lean result used different samples or prompts from B2.
 
 ## Required input manifest
 
@@ -146,6 +139,12 @@ read ONLY by the independent scorer; evaluation-manifest SHA256 is recorded.
 Resident post-prune spatial token and insurance-entry mismatches are
 reported at **each frame** and at the final state. It refuses
 partial intersections or reusing an existing score output directory.
+
+If a candidate was produced after a receipt-only runner metadata patch, use
+`--allow-runner-receipt-metadata-drift` explicitly. This permits only
+`adeseg_head` and `runner_sha256` differences while requiring every model,
+device, precision and config digest to match; the accepted differences are
+recorded in `results.json`. The default remains strict rejection.
 
 ## Scientific and engineering gates
 
