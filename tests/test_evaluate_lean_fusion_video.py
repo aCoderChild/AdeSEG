@@ -131,11 +131,11 @@ def test_interactive_session_consumes_only_ordered_prefix(tmp_path):
     first = session.step(frames[0], frozen_prompt=prompt)
     assert first["frame_index"] == 40
     assert first["prefix_length"] == 1
-    assert first["past_frame_indices"] == [40]
+    assert first["past_frame_indices"] == []
     second = session.step(frames[1])
     assert second["frame_index"] == 41
     assert second["prefix_length"] == 2
-    assert second["past_frame_indices"] == [40, 41]
+    assert second["past_frame_indices"] == [40]
     with pytest.raises(ValueError, match="expects frame 42"):
         session.step(frames[0])
     session.close()
@@ -199,7 +199,7 @@ def test_interactive_sequence_delivers_prompt_on_arrival_frame(tmp_path):
         "waiting_for_prompt", "predicted", "predicted"
     ]
     assert [row["past_frame_indices"] for row in results] == [
-        [40], [40, 41], [40, 41, 42]
+        [], [40], [40, 41]
     ]
 
 

@@ -338,4 +338,3 @@ on AdeSEG/PolypGen. The box-free FGPI extension requires its own ablation.
   and admission score.
 - `adeseg/inference/lean_prompt_anchor.py` seeds TAMP anchors from the frozen mask.
 - `docs/methodology/TAMP.md` documents the integrated memory path.
-

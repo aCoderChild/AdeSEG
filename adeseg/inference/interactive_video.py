@@ -93,7 +93,10 @@ class InteractiveLeanVideoSession:
             "status": "waiting_for_prompt" if logits is None else "predicted",
             "frame_index": frame.frame_index,
             "prefix_length": len(self._received),
-            "past_frame_indices": list(self.received_frames),
+            # Keep causal metadata unambiguous: the current frame is separate.
+            "past_frame_indices": [
+                item.frame_index for item in self._received[:-1]
+            ],
             "logits": logits,
         }
         if logits is not None:
