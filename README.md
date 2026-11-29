@@ -76,8 +76,6 @@ AdeSEG/
 ├── adeseg/
 │   ├── modules/           # Research modules
 │   │   └── fgpi/          # box-free point acquisition and prompt bridge
-│   ├── prompts/           # backward-compatible import aliases only
-│   ├── adapters/          # spatial refinement adapters
 │   ├── memory/            # spatial RoPE and Lean memory utilities
 │   ├── backbones/         # Lean-SAM2 / MedSAM2 model interfaces
 │   ├── inference/         # mask and memory routing integrations
@@ -91,13 +89,17 @@ AdeSEG/
 ├── evaluation/            # evaluation implementations
 ├── training/              # training and checkpoint control
 ├── scripts/               # executable experiment commands
-├── modeling/              # original source-bound model implementations
+├── modeling/              # source-bound integrations and compatibility imports
 ├── experiments/           # reference model utilities and study tracks
 ├── tests/                 # CPU and integration regressions
 └── external/              # pinned author implementations
 ```
 
-The implementation files under `modeling/` are intentionally not renamed or duplicated because existing checkpoints, imports, and experiment receipts depend on their original interfaces.
+The source-bound files under `modeling/` retain their historical paths because
+author integrations, imports, and experiment receipts depend on their
+interfaces. Project-owned losses live once under `adeseg/losses`, and the
+trainable memory adapter lives once under `adeseg/lean_memory_feature_fusion.py`.
+The matching historical `modeling/` paths are compatibility imports only.
 
 ## Start here
 

@@ -25,8 +25,8 @@ from adeseg.inference import lean_prompt_anchor
 from adeseg.inference import fgpi_recovery
 from adeseg.modules.fgpi import acquisition
 from datasets.video import load_manifest, stage_frames
-from modeling import lean_indexed_spatial_rope_mps
-from modeling.lean_memory_feature_fusion import (
+from adeseg.memory import lean_indexed_spatial_rope_mps
+from adeseg.lean_memory_feature_fusion import (
     implementation_sha256 as fusion_implementation_sha256,
 )
 from scripts.run_lean_memory_fusion_ablation import (

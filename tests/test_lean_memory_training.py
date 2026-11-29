@@ -7,7 +7,7 @@ import json
 import pytest
 import torch
 
-from modeling.lean_memory_feature_fusion import (
+from adeseg.lean_memory_feature_fusion import (
     EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig,
 )
 from scripts.capture_lean_memory_train import (
@@ -267,7 +267,7 @@ def test_invalid_capture_shape_and_sealed_group_rejected(tmp_path):
 def test_unverified_trainer_checkpoint_cannot_be_loaded_for_live_inference(tmp_path):
     manifest, split, capture = setup_training(tmp_path)
     model = EarlyFeatureMemoryFusion()
-    from modeling.lean_memory_feature_fusion import implementation_sha256
+    from adeseg.lean_memory_feature_fusion import implementation_sha256
     payload = {
         "format": model.CHECKPOINT_FORMAT, "config": asdict(model.config),
         "implementation_sha256": implementation_sha256(),

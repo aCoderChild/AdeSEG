@@ -1,1 +1,1 @@
-"""Lean-SAM2 feature aggregation, teacher-preservation and controlled adapters."""
+"""Historical compatibility namespace for source-bound integrations."""

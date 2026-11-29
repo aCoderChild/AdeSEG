@@ -165,7 +165,7 @@ held-out adenoid evidence after genuine adenoid evaluation.
 ## Required validation
 
 ```bash
-python -m compileall -q modeling/lean_memory_feature_fusion.py \
+python -m compileall -q adeseg/lean_memory_feature_fusion.py \
     adeseg/inference/lean_memory_feature_fusion.py \
     scripts/capture_lean_memory_train.py training/lean_memory_fusion.py \
     scripts/run_lean_memory_fusion_ablation.py \

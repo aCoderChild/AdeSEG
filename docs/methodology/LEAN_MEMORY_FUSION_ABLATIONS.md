@@ -1,7 +1,7 @@
 # Matched Dice ablations: Lean-SAM2 memory feature fusion
 
 The proposed memory-enrichment model is on `main`, **opt-in**:
-`modeling/lean_memory_feature_fusion.py` and
+`adeseg/lean_memory_feature_fusion.py` and
 `adeseg/inference/lean_memory_feature_fusion.py`.
 
 These scripts add a *real inference/score pathway* for comparing native

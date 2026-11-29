@@ -1,1 +1,1 @@
-"""Temporal memory and RoPE controls; isolated from learned feature aggregation."""
+"""Lean spatial memory positions and rotary attention controls."""

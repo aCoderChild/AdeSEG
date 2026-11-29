@@ -55,7 +55,7 @@ trained temporal cross-attention mechanism is reproduced.
 
 ## Files
 
-- modeling/lean_memory_feature_fusion.py — trainable adapter and immutable config.
+- adeseg/lean_memory_feature_fusion.py — trainable adapter and immutable config.
 - adeseg/inference/lean_memory_feature_fusion.py — scoped native memory hook.
 - tests/test_lean_memory_feature_fusion.py — CPU shape, parity, provenance,
   mixed-precision, no-object and causal routing tests.
@@ -66,7 +66,7 @@ enable this module; main's baseline outputs are unchanged by default.
 For an untrained identity smoke:
 
 ~~~python
-from modeling.lean_memory_feature_fusion import EarlyFeatureMemoryFusion
+from adeseg.lean_memory_feature_fusion import EarlyFeatureMemoryFusion
 from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
 
 adapter = EarlyFeatureMemoryFusion().to(predictor.device).eval()
@@ -148,7 +148,7 @@ Mechanism ablations for B2:
 ## Test commands
 
 ~~~bash
-python -m compileall -q modeling/lean_memory_feature_fusion.py adeseg/inference/lean_memory_feature_fusion.py tests/test_lean_memory_feature_fusion.py
+python -m compileall -q adeseg/lean_memory_feature_fusion.py adeseg/inference/lean_memory_feature_fusion.py tests/test_lean_memory_feature_fusion.py
 python -m pytest -q tests/test_lean_memory_feature_fusion.py
 python -m pytest -q tests
 ~~~

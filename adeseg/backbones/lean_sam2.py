@@ -5,9 +5,9 @@ entrypoint, not a second implementation or a MedSAM2 checkpoint alias.
 """
 from pathlib import Path
 
-from modeling.lean_indexed_spatial_rope import indexed_spatial_rope
-from modeling.lean_indexed_spatial_rope_mps import indexed_spatial_rope_mps
-from modeling.lean_mps_blocking_pointer_position import blocking_mps_pointer_position
+from adeseg.memory.lean_indexed_spatial_rope import indexed_spatial_rope
+from adeseg.memory.lean_indexed_spatial_rope_mps import indexed_spatial_rope_mps
+from adeseg.memory.lean_mps_blocking_pointer_position import blocking_mps_pointer_position
 
 LEAN_AUTHOR_REVISION = "8d1cf2618519d291905d22fe859b8302476d7f50"
 

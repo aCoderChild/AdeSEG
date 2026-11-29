@@ -18,7 +18,7 @@ from PIL import Image
 import torch
 import torch.nn.functional as F
 
-from modeling.lean_memory_feature_fusion import (
+from adeseg.lean_memory_feature_fusion import (
     EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig,
 )
 from scripts.capture_lean_memory_train import capture_still_image

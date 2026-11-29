@@ -13,7 +13,7 @@ import torch
 import torch.nn.functional as F
 
 from adeseg.device import SUPPORTED_DEVICES, resolve_device
-from modeling.lean_memory_feature_fusion import (
+from adeseg.lean_memory_feature_fusion import (
     EarlyFeatureMemoryFusion,
     MemoryFeatureFusionConfig,
     implementation_sha256,

@@ -4,7 +4,7 @@ from dataclasses import asdict
 import pytest
 import torch
 
-from modeling.lean_memory_feature_fusion import (
+from adeseg.lean_memory_feature_fusion import (
     EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig, implementation_sha256,
 )
 from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion

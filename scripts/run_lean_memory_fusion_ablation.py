@@ -34,7 +34,7 @@ from adeseg.inference.lean_prompt import (
 )
 from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
 from datasets.video import load_manifest, stage_frames
-from modeling.lean_memory_feature_fusion import (
+from adeseg.lean_memory_feature_fusion import (
     EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig, implementation_sha256,
 )
 
