@@ -218,7 +218,8 @@ def produce_sequence(predictor, frames, detections, output, *,
                     image_hw = (height, width)
                     _, backbone, *_ = predictor._get_image_feature(
                         state, frame_idx=0, batch_size=1)
-                    tokens = early_image_feature(backbone)
+                    tokens = early_image_feature(
+                        backbone, getattr(acquisition_head, "in_channels", 32))
                     prompt, details, foreground = fgpi.construct_box_free(
                         tokens, image_hw, head=acquisition_head, gate=acquisition_gate,
                         eligible_mask=eligible_mask)

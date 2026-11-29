@@ -21,32 +21,38 @@ def route_memory_feature_fusion(predictor, fusion: EarlyFeatureMemoryFusion, *,
                                 identity_control: bool = False,
                                 include_conditioning: bool = False,
                                 telemetry: list | None = None,
-                                input_mode: str = 'full'):
+                                input_mode: str = 'full',
+                                training: bool = False):
     """Temporarily enrich native _encode_new_memory output during track_step.
 
     Enrichment is applied to non-conditioning frames by default. Direct
     _run_memory_encoder calls outside track_step retain native behavior,
-    including post-click corrections. This is an explicit one-shot causal
-    ablation interface; simultaneous interaction/routing hooks are rejected.
+    including post-click corrections. The yielded context lets the FGPI writer
+    supply its foreground and presence logits for one memory write.
     """
     if not isinstance(fusion, EarlyFeatureMemoryFusion):
         raise TypeError('Expected the source-bound memory fusion adapter')
     if (type(identity_control) is not bool or type(include_conditioning) is not bool
+            or type(training) is not bool
             or (telemetry is not None and not isinstance(telemetry, list))):
         raise ValueError('Invalid memory fusion routing options')
     if input_mode not in fusion.INPUT_MODES:
         raise ValueError('Invalid memory fusion input mode')
-    if predictor.training or fusion.training:
-        raise ValueError('Memory fusion inference requires both modules in eval mode')
-    if identity_control:
+    if predictor.training or fusion.training != training:
+        raise ValueError('Memory fusion requires a predictor in eval mode and matching adapter mode')
+    if training:
+        parameters = getattr(predictor, 'parameters', None)
+        predictor_trainable = (callable(parameters)
+                               and any(p.requires_grad for p in parameters()))
+        if identity_control or predictor_trainable:
+            raise ValueError('Causal training requires a frozen predictor')
+    elif identity_control:
         if fusion._trained_checkpoint_loaded or not fusion.is_identity_initialized():
             raise ValueError('Identity-control routing requires an untrained zero residual')
     elif not fusion._trained_checkpoint_loaded:
         raise ValueError('Learned memory fusion requires a validated trained checkpoint')
 
-    # Do not compose with logit-routing wrappers or other hooks at this stage:
-    # both paths alter what is written to future memory and need an explicit
-    # factorial experiment before concurrent installation can be approved.
+    # Joint FGPI routing installs its upstream writer after this adapter.
     forbidden = ('track_step', '_encode_new_memory', '_run_single_frame_inference',
                  '_track_step', '_encode_memory_in_output')
     if any(name in vars(predictor) for name in forbidden):
@@ -69,8 +75,16 @@ def route_memory_feature_fusion(predictor, fusion: EarlyFeatureMemoryFusion, *,
     # after track_step is entered but before _encode_new_memory is called.
     context = {'active': False, 'conditioning': False, 'frame': None,
                'output_dict': None}
+    fgpi_evidence = None
+
+    def condition_on_fgpi(foreground, objectness):
+        nonlocal fgpi_evidence
+        if not context['active'] or fgpi_evidence is not None:
+            raise RuntimeError('Expected one FGPI conditioning signal per active write')
+        fgpi_evidence = foreground, objectness
 
     def wrapped_track(self, *args, **kwargs):
+        nonlocal fgpi_evidence
         if context['active']:
             raise RuntimeError('Nested or concurrent memory fusion tracking is unsupported')
         bound = track_sig.bind(*args, **kwargs)
@@ -87,6 +101,7 @@ def route_memory_feature_fusion(predictor, fusion: EarlyFeatureMemoryFusion, *,
         try:
             return track(*args, **kwargs)
         finally:
+            fgpi_evidence = None
             context.update(active=False, conditioning=False, frame=None,
                            output_dict=None)
 
@@ -153,15 +168,12 @@ def route_memory_feature_fusion(predictor, fusion: EarlyFeatureMemoryFusion, *,
         if (isinstance(mgr, dict) and mgr.get('initialized', False)
                 and anchors is None):
             raise ValueError('TAMP reports initialized anchors but exposes no anchor tokens')
-        enriched = fusion(early, native, a['pred_masks_high_res'],
-                          a['object_score_logits'], input_mode=input_mode)
+        foreground, objectness = (a['pred_masks_high_res'], a['object_score_logits'])
+        if fgpi_evidence is not None:
+            foreground, objectness = fgpi_evidence
+        enriched = fusion(early, native, foreground, objectness, input_mode=input_mode)
         if enriched.shape != native.shape or enriched.dtype != native.dtype:
             raise RuntimeError('Memory fusion changed native token geometry')
-        if (fusion.config.preserve_native_no_object
-                and not bool((a['object_score_logits'].reshape(-1) > 0).all())):
-            absent = (a['object_score_logits'].reshape(-1) <= 0)
-            if not torch.equal(enriched[absent], native[absent]):
-                raise RuntimeError('Memory fusion mutated the native no-object embedding')
         # Explicit assertion documents a key memory-write invariant. Runtime
         # checks above protect it even under Python -O (assertions disabled).
         assert enriched.shape[-2:] == native_position[0].shape[-2:]
@@ -230,7 +242,7 @@ def route_memory_feature_fusion(predictor, fusion: EarlyFeatureMemoryFusion, *,
     try:
         predictor.track_step = MethodType(wrapped_track, predictor)
         predictor._encode_new_memory = MethodType(wrapped_encode, predictor)
-        yield
+        yield condition_on_fgpi
     finally:
         altered = (
             getattr(getattr(predictor, 'track_step', None), '__func__', None) is not wrapped_track

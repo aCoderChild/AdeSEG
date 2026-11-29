@@ -74,7 +74,7 @@ def test_oracle_teacher_reachability_audit_distinguishes_bound_and_gate():
     data["object_score_logits"] = -torch.ones(1)
     blocked = audit_teacher_feasibility([data], config)
     assert blocked["fraction_predicted_absent"] == 1
-    assert blocked["mean_fraction_unattainable_elements"] == 1
+    assert blocked["mean_fraction_unattainable_elements"] == 0
 
 
 def test_feasible_teacher_projection_satisfies_adapter_elementwise_bound():
@@ -88,10 +88,10 @@ def test_feasible_teacher_projection_satisfies_adapter_elementwise_bound():
     limit = std.clamp_min(1e-6) * config.max_relative_residual * 0.95
     assert torch.all((teacher - native).abs() <= limit + 1e-6)
     assert torch.all(teacher < oracle)
-    # Under the conservative gate, absent-object targets remain exactly native.
+    # Absent-object targets remain trainable under the same bounded residual.
     absent = feasible_teacher_memory(
         native, oracle, -torch.ones(1), config)
-    assert torch.equal(absent, native)
+    assert not torch.equal(absent, native)
 
 
 def test_pinned_feature_alignment_matches_native_grid():
@@ -198,7 +198,7 @@ def test_direct_prompt_checkpoint_cannot_be_used_under_mask_reprompt(tmp_path):
     assert model._trained_checkpoint_loaded
 
 
-def test_hard_no_object_gate_rejects_unlearnable_training_capture(tmp_path):
+def test_absent_object_capture_remains_trainable(tmp_path):
     manifest, split, capture = setup_training(tmp_path)
     data = torch.load(capture, map_location="cpu", weights_only=True)
     data["object_score_logits"] = -torch.ones_like(data["object_score_logits"])
@@ -216,12 +216,11 @@ def test_hard_no_object_gate_rejects_unlearnable_training_capture(tmp_path):
         preservation_weight=0.1, seed=42, device="cpu",
         input_mode="full",
     )
-    with pytest.raises(ValueError, match="No learnable memory captures"):
-        train(args)
-    assert not args.output.exists()
+    receipt = train(args)
+    assert receipt["trainable_capture_count"] == 1
 
 
-def test_explicit_no_object_gate_ablation_can_learn_from_absent_capture(tmp_path):
+def test_absent_object_capture_does_not_require_gate_ablation(tmp_path):
     manifest, split, capture = setup_training(tmp_path)
     data = torch.load(capture, map_location="cpu", weights_only=True)
     data["object_score_logits"] = -torch.ones_like(data["object_score_logits"])
@@ -237,17 +236,16 @@ def test_explicit_no_object_gate_ablation_can_learn_from_absent_capture(tmp_path
         output=tmp_path / "allow_absent.pt",
         backbone_sha256="a" * 64, epochs=2, lr=1e-2,
         preservation_weight=0.1, seed=42, device="cpu",
-        input_mode="full", allow_no_object_memory_fusion=True,
+        input_mode="full",
     )
     receipt = train(args)
-    assert receipt["no_object_fusion_ablation"] is True
     assert receipt["trainable_capture_count"] == 1
     assert receipt["skipped_predicted_absent_updates"] == 0
     assert receipt["training_steps"] == 2
     loaded, _ = get_fusion(
         "fusion", args.output, receipt["checkpoint_sha256"],
         "a" * 64, sha256(manifest), "cpu")
-    assert loaded.config.preserve_native_no_object is False
+    assert loaded.config.preserve_native_no_object is True
 
 
 def test_invalid_capture_shape_and_sealed_group_rejected(tmp_path):

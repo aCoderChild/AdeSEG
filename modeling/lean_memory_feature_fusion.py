@@ -21,13 +21,38 @@ from torch import nn
 from torch.nn import functional as F
 
 
+class FGPIDecoderCorrection(nn.Module):
+    """Combine FGPI foreground, continuous presence and temporal mask evidence."""
+
+    def __init__(self):
+        super().__init__()
+        self.spatial_weight = nn.Parameter(torch.ones(()))
+        self.temporal_weight = nn.Parameter(torch.tensor(0.05))
+        self.presence_weight = nn.Parameter(torch.tensor(0.0))
+        self.bias = nn.Parameter(torch.tensor(0.0))
+
+    def forward(self, evidence, temporal_logits=None):
+        foreground = evidence["foreground_logits"].float()
+        presence = torch.sigmoid(evidence["objectness_logits"].float()).reshape(
+            -1, 1, 1, 1)
+        logits = self.spatial_weight * foreground + self.presence_weight * presence + self.bias
+        if temporal_logits is None:
+            return logits
+        logits = F.interpolate(logits, size=temporal_logits.shape[-2:],
+                               mode='bilinear', align_corners=False)
+        return logits + self.temporal_weight * temporal_logits.float()
+
+
 @dataclass(frozen=True)
 class MemoryFeatureFusionConfig:
     early_channels: tuple[int, ...] = (32, 64)
     memory_channels: int = 64
     hidden_channels: int = 64
     max_relative_residual: float = 0.25
+    # Retained for config compatibility. Presence is now a learned continuous
+    # conditioning feature and never a hard write gate.
     preserve_native_no_object: bool = True
+    decoder_correction: bool = False
 
     def __post_init__(self):
         if (
@@ -39,16 +64,18 @@ class MemoryFeatureFusionConfig:
             or type(self.max_relative_residual) is not float
             or not 0.0 < self.max_relative_residual <= 1.0
             or type(self.preserve_native_no_object) is not bool
+            or type(self.decoder_correction) is not bool
         ):
             raise ValueError('Invalid memory feature fusion configuration')
 
 
 def implementation_sha256() -> str:
-    """Hash both the trainable module and its runtime adapter (source-bound)."""
+    """Bind the checkpoint to the trainable module and memory routing."""
     own = Path(__file__).resolve()
-    hook = own.parents[1] / 'adeseg' / 'inference' / 'lean_memory_feature_fusion.py'
+    inference = own.parents[1] / 'adeseg' / 'inference'
     h = sha256()
-    for path in (own, hook):
+    for path in (own, inference / 'lean_memory_feature_fusion.py',
+                 inference / 'fgpi_recovery.py'):
         if not path.is_file():
             raise FileNotFoundError(f'Missing memory fusion implementation: {path}')
         data = path.read_bytes()
@@ -65,7 +92,7 @@ class EarlyFeatureMemoryFusion(nn.Module):
     positional encodings and let Lean TAMP perform its unchanged pruning.
     """
 
-    CHECKPOINT_FORMAT = 'adeseg_lean_early_memory_fusion_v1'
+    CHECKPOINT_FORMAT = 'adeseg_lean_early_memory_fusion_v2'
     # Matched, separately trained attribution controls. Removing an input at
     # inference from a FULL checkpoint is a distribution-shift diagnostic only.
     INPUT_MODES = ('full', 'no_early', 'early0_only', 'early1_only', 'no_mask')
@@ -80,7 +107,8 @@ class EarlyFeatureMemoryFusion(nn.Module):
         ])
         self.memory_projection = nn.Conv2d(c.memory_channels, c.hidden_channels, 1)
         # The predicted mask is an input feature, never a ground-truth input.
-        mixed_channels = (len(c.early_channels) + 1) * c.hidden_channels + 1
+        # The final scalar channel is continuous objectness conditioning.
+        mixed_channels = (len(c.early_channels) + 1) * c.hidden_channels + 2
         self.mixer = nn.Sequential(
             nn.Conv2d(mixed_channels, c.hidden_channels, 1),
             nn.GELU(),
@@ -91,6 +119,7 @@ class EarlyFeatureMemoryFusion(nn.Module):
         self.output_projection = nn.Conv2d(c.hidden_channels, c.memory_channels, 1)
         nn.init.zeros_(self.output_projection.weight)
         nn.init.zeros_(self.output_projection.bias)
+        self.decoder = FGPIDecoderCorrection() if c.decoder_correction else None
         self._trained_checkpoint_loaded = False
 
     def is_identity_initialized(self) -> bool:
@@ -169,7 +198,9 @@ class EarlyFeatureMemoryFusion(nn.Module):
         mask = F.interpolate(mask, size=target_hw, mode='area').to(dtype=compute_type)
         if input_mode == 'no_mask':
             mask = torch.zeros_like(mask)
-        signal = self.mixer(torch.cat((*projections, mask), dim=1))
+        presence = torch.sigmoid(object_score_logits.float()).reshape(batch, 1, 1, 1)
+        presence = presence.expand(batch, 1, height, width).to(dtype=compute_type)
+        signal = self.mixer(torch.cat((*projections, mask, presence), dim=1))
         residual = self.output_projection(signal)
 
         # Relative bound is per memory entry. This limits amplification and
@@ -177,11 +208,6 @@ class EarlyFeatureMemoryFusion(nn.Module):
         scale = base.detach().float().std(dim=(1, 2, 3), unbiased=False,
                                           keepdim=True).clamp_min(1e-6)
         residual = (c.max_relative_residual * scale.to(compute_type)) * torch.tanh(residual)
-        # The conservative default preserves the native no-object memory
-        # embedding. Disable this only as a separately named ablation.
-        if c.preserve_native_no_object:
-            present = (object_score_logits.reshape(batch, -1).float()[:, 0] > 0)
-            residual = residual * present.to(dtype=compute_type).reshape(batch, 1, 1, 1)
         enriched = (base + residual).to(dtype=native_memory.dtype)
         if enriched.shape != native_memory.shape or not torch.isfinite(enriched).all():
             raise RuntimeError('Memory fusion violated the native geometry/finiteness contract')
@@ -220,4 +246,5 @@ class EarlyFeatureMemoryFusion(nn.Module):
         self._trained_checkpoint_loaded = True
 
 
-__all__ = ['MemoryFeatureFusionConfig', 'EarlyFeatureMemoryFusion', 'implementation_sha256']
+__all__ = ['MemoryFeatureFusionConfig', 'FGPIDecoderCorrection',
+           'EarlyFeatureMemoryFusion', 'implementation_sha256']

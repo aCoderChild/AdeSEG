@@ -24,7 +24,7 @@ from modeling.lean_memory_feature_fusion import (
 from training.split_guard import sha256, validate_train_sources
 
 
-TRAINING_PROTOCOL = "oracle_mask_memory_distillation_v3"
+TRAINING_PROTOCOL = "oracle_mask_memory_distillation_continuous_objectness_v4"
 TEACHER_TARGET_POLICIES = ("feasible_clipped", "raw_oracle")
 
 
@@ -80,9 +80,8 @@ def audit_teacher_feasibility(captures, config):
     """Quantify when an oracle memory lies outside the adapter's reachable set.
 
     The residual is bounded elementwise by max_relative_residual * per-entry
-    native-memory standard deviation, and is exactly zero for a predicted
-    absent object when preserve_native_no_object is enabled. This diagnostic
-    is descriptive TRAIN evidence; it is not a robustness or accuracy metric.
+    native-memory standard deviation. This diagnostic is descriptive TRAIN
+    evidence, not a robustness or accuracy metric.
     """
     reports = []
     for capture in captures:
@@ -96,15 +95,13 @@ def audit_teacher_feasibility(captures, config):
         )
         diff = (target - native).abs()
         ratio = diff / scale
-        hard_absent = (
-            config.preserve_native_no_object
-            and not bool((capture["object_score_logits"].float() > 0).all().item())
-        )
-        unattainable = (diff > scale) | (hard_absent & (diff > 0))
+        predicted_absent = not bool(
+            (capture["object_score_logits"].float() > 0).all().item())
+        unattainable = diff > scale
         reports.append({
             "video_id": capture["video_id"],
             "frame_index": capture["frame_index"],
-            "predicted_absent": bool(hard_absent),
+            "predicted_absent": bool(predicted_absent),
             "max_required_to_allowed_ratio": float(ratio.max().item()),
             "fraction_unattainable_elements": float(unattainable.float().mean().item()),
             "fraction_gt_native_memory_elements_changed_after_bf16": float(
@@ -139,7 +136,8 @@ def feasible_teacher_memory(native, teacher, presence, config, *,
     This projection is the elementwise Euclidean projection onto
     [native - margin*alpha*std(native), native + margin*alpha*std(native)].
     margin<1 avoids asking a tanh residual to reach its unattainable endpoints.
-    No-object entries are fixed points when the native-preservation gate is on.
+    Objectness remains an input feature to the learned adapter, so absent
+    captures are projected by the same bounded residual rule as present ones.
     """
     if not 0.0 < margin < 1.0:
         raise ValueError("Expected strict 0<margin<1 for finite tanh targets")
@@ -150,9 +148,6 @@ def feasible_teacher_memory(native, teacher, presence, config, *,
         dim=(1, 2, 3), unbiased=False, keepdim=True
     ).clamp_min(1e-6) * (config.max_relative_residual * margin)
     target = native + (teacher - native).clamp(-limit, limit)
-    if config.preserve_native_no_object:
-        gate = (presence.reshape(-1).float() > 0).reshape(-1, 1, 1, 1)
-        target = torch.where(gate, target, native)
     if not bool(torch.isfinite(target).all().item()):
         raise FloatingPointError("Nonfinite projected memory teacher")
     return target
@@ -187,14 +182,10 @@ def train(args):
             or capture_receipt.get("capture_manifest_sha256") != sha256(manifest)
             or capture_receipt.get("backbone_sha256") != args.backbone_sha256):
         raise ValueError("TRAIN capture receipt does not match manifest or backbone")
-    allow_absent_fusion = getattr(args, "allow_no_object_memory_fusion", False)
-    if type(allow_absent_fusion) is not bool:
-        raise ValueError("No-object fusion ablation flag must be boolean")
-    # The conservative default preserves native no-object memory exactly.
-    # An explicitly named independently trained ablation may learn updates
-    # on absent-object predictions, including genuine false-negative frames.
-    config = MemoryFeatureFusionConfig(
-        preserve_native_no_object=not allow_absent_fusion)
+    # Presence is a continuous conditioning feature. Keep the legacy config
+    # field at its default only to read older manifests without changing the
+    # adapter behavior.
+    config = MemoryFeatureFusionConfig()
     rows = json.loads(manifest.read_text("utf8"))
     modes = {row.get("teacher_presence_mode") for row in rows}
     if modes not in ({"gt_mask"}, {"predicted"}):
@@ -210,9 +201,11 @@ def train(args):
         raise ValueError("Training captures disagree on prompt initialization")
     capture_initialization_mode = next(iter(capture_init_modes))
     capture_paths = []
-    producer_sha = sha256(Path(__file__).resolve().parents[1] / "scripts/capture_lean_memory_train.py")
+    producer_sha = sha256(
+        Path(__file__).resolve().parents[1] / "scripts/capture_lean_memory_train.py")
     for row in rows:
-        if row.get("capture_source_sha256") != producer_sha:
+        row_source_sha = row.get("capture_source_sha256")
+        if row_source_sha != producer_sha:
             raise ValueError("Training capture producer source hash mismatch")
         path = (manifest.parent / row["tensor_file"]).resolve(strict=True)
         obj = read_capture(path, config)
@@ -224,33 +217,18 @@ def train(args):
         raise ValueError("At least one genuine TRAIN capture is required")
     teacher_feasibility = audit_teacher_feasibility(
         (read_capture(path, config) for path in capture_paths), config)
-    # A hard no-object gate makes the adapter output exactly native memory
-    # for predicted-absent captures. Their teacher loss is independent of
-    # adapter weights, so they cannot supply useful training gradients.
-    trainable_capture_count = sum(
-        bool((read_capture(path, config)["object_score_logits"].reshape(-1) > 0).all().item())
-        for path in capture_paths
-    ) if config.preserve_native_no_object else len(capture_paths)
-    if not trainable_capture_count:
-        raise ValueError(
-            "No learnable memory captures: every predicted object is absent "
-            "while native no-object preservation is enabled")
+    trainable_capture_count = len(capture_paths)
     torch.manual_seed(args.seed)
     random.seed(args.seed)
     model = EarlyFeatureMemoryFusion(config).to(args.device).train()
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)
     losses = []
     steps = 0
-    skipped_absent_updates = 0
     for epoch in range(args.epochs):
         order = list(range(len(capture_paths)))
         random.Random(args.seed + epoch).shuffle(order)
         for index in order:
             c = read_capture(capture_paths[index], config)
-            if (config.preserve_native_no_object
-                    and not bool((c["object_score_logits"].reshape(-1) > 0).all().item())):
-                skipped_absent_updates += 1
-                continue
             early = [x.to(args.device) for x in c["early"]]
             native = c["native_memory"].to(args.device)
             teacher = c["teacher_memory"].to(args.device)
@@ -289,7 +267,7 @@ def train(args):
         "teacher_presence_mode": teacher_presence_mode,
         "capture_initialization_mode": capture_initialization_mode,
         "fusion_input_mode": input_mode,
-        "no_object_fusion_ablation": bool(allow_absent_fusion),
+        "objectness_conditioning": "sigmoid_broadcast_v1",
         "training_source_sha256": training_source_sha256(),
         "capture_source_sha256": producer_sha,
         "training_steps": steps,
@@ -299,7 +277,7 @@ def train(args):
         "preservation_weight": args.preservation_weight,
         "capture_count": len(capture_paths),
         "trainable_capture_count": trainable_capture_count,
-        "skipped_predicted_absent_updates": skipped_absent_updates,
+        "skipped_predicted_absent_updates": 0,
         "source_groups": before["train_source_groups"],
         "last_train_loss": losses[-1],
         "teacher_feasibility": teacher_feasibility,
@@ -315,7 +293,7 @@ def train(args):
         "teacher_presence_mode": teacher_presence_mode,
         "capture_initialization_mode": capture_initialization_mode,
         "fusion_input_mode": input_mode,
-        "no_object_fusion_ablation": bool(allow_absent_fusion),
+        "objectness_conditioning": "sigmoid_broadcast_v1",
         "training_steps": steps,
         "source_groups": before["train_source_groups"],
         "train_manifest_sha256": sha256(manifest),
@@ -324,7 +302,7 @@ def train(args):
         "training_source_sha256": payload["training_source_sha256"],
         "capture_count": len(capture_paths),
         "trainable_capture_count": trainable_capture_count,
-        "skipped_predicted_absent_updates": skipped_absent_updates,
+        "skipped_predicted_absent_updates": 0,
         "last_train_loss": losses[-1],
         "teacher_feasibility": teacher_feasibility,
         "warning": "TRAIN oracle-memory distillation; no future-frame or TEST Dice measured",
@@ -343,8 +321,6 @@ def main(argv=None):
     p.add_argument("--epochs", type=int, default=5)
     p.add_argument("--input-mode", choices=EarlyFeatureMemoryFusion.INPUT_MODES,
                    default="full", help="Train each control separately with a matched architecture")
-    p.add_argument("--allow-no-object-memory-fusion", action="store_true",
-                   help="Separate risk ablation: train memory residuals on predicted-absent frames")
     p.add_argument("--teacher-target-policy",
                    choices=TEACHER_TARGET_POLICIES,
                    default="feasible_clipped",

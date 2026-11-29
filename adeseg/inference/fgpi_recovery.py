@@ -13,33 +13,69 @@ from adeseg.modules.fgpi.acquisition import (
 
 
 @contextmanager
-def route_fgpi_memory(predictor, state, head):
-    """Use FGPI logits for propagation memory while emitting the native mask."""
+def route_fgpi_memory(predictor, state, head, *, condition_adapter=None, decoder=None):
+    """Supply current-frame FGPI evidence to the adapter or legacy memory writer."""
     name = "_encode_memory_in_output"
     if name in vars(predictor):
         raise RuntimeError("A pre-memory writer is already installed")
     encode = getattr(predictor, name)
     writes = []
+    raw_output = None
+
+    def observe(_decoder, _inputs, output):
+        nonlocal raw_output
+        raw_output = output[:2]
 
     def write(current_vision_feats, feat_sizes, point_inputs, run_mem_encoder,
               high_res_masks, object_score_logits, current_out):
-        if run_mem_encoder and point_inputs is None:
-            (frame_idx, (_, backbone)), = state["cached_features"].items()
-            foreground = head(early_image_feature(backbone))["foreground_logits"]
+        nonlocal raw_output
+        decoded, raw_output = raw_output, None
+        if (not run_mem_encoder or point_inputs is not None
+                or (decoder is not None and current_out.get("mask_inputs") is not None)):
+            return encode(current_vision_feats, feat_sizes, point_inputs,
+                          run_mem_encoder, high_res_masks, object_score_logits, current_out)
+        (frame_idx, (_, backbone)), = state["cached_features"].items()
+        evidence = head(early_image_feature(backbone, head.in_channels))
+        foreground = evidence["foreground_logits"]
+        if condition_adapter is not None:
+            condition_adapter(foreground, evidence["objectness_logits"])
+        else:
             high_res_masks = F.interpolate(
                 foreground.to(high_res_masks), size=high_res_masks.shape[-2:],
                 mode="bilinear", align_corners=False)
             if not torch.isfinite(high_res_masks).all():
                 raise FloatingPointError("Nonfinite FGPI memory mask")
-            writes.append(frame_idx)
-        return encode(current_vision_feats, feat_sizes, point_inputs,
-                      run_mem_encoder, high_res_masks, object_score_logits, current_out)
+        if decoder is not None:
+            if decoded is None:
+                raise RuntimeError("Missing raw decoder logits for propagation")
+            raw_masks, iou = decoded
+            selected = raw_masks.gather(1, iou.argmax(dim=1).view(-1, 1, 1, 1)
+                                        .expand(-1, 1, *raw_masks.shape[-2:]))
+            if selected.shape != current_out["pred_masks"].shape:
+                raise RuntimeError("Raw decoder selection does not match Lean output")
+            low = decoder(evidence, selected)
+            if low.shape != selected.shape or not torch.isfinite(low).all():
+                raise RuntimeError("FGPI decoder correction violated native mask contract")
+            high_res_masks = F.interpolate(
+                low, size=high_res_masks.shape[-2:], mode="bilinear", align_corners=False)
+            current_out["pred_masks"] = low
+            current_out["pred_masks_high_res"] = high_res_masks
+        result = encode(current_vision_feats, feat_sizes, point_inputs,
+                        run_mem_encoder, high_res_masks, object_score_logits, current_out)
+        writes.append(frame_idx)
+        return result
 
+    if decoder is not None and condition_adapter is None:
+        raise ValueError("Decoder correction requires the native residual memory path")
+    hook = (None if decoder is None else
+            predictor.sam_mask_decoder.register_forward_hook(observe))
     setattr(predictor, name, write)
     try:
         yield writes
     finally:
         delattr(predictor, name)
+        if hook is not None:
+            hook.remove()
 
 
 class FGPIRecovery:
@@ -82,7 +118,7 @@ class FGPIRecovery:
 
     def _check_mask(self, state, frame, backbone, masks, presence, output):
         predictor = self.predictor
-        early = early_image_feature(backbone)
+        early = early_image_feature(backbone, self.head.in_channels)
         evidence = self.head(early)
         objectness = float(evidence["objectness_logits"].sigmoid().item())
         with Image.open(frame.image_path) as image:

@@ -95,7 +95,8 @@ def examples(rows, image_size, seed, *, full_frames=False):
             yield crop_tensor, np.zeros((crop.height, crop.width), dtype=bool), row["split"], False
 
 
-def capture_features(predictor, rows, directory, device, batch_size, seed, *, full_frames=False):
+def capture_features(predictor, rows, directory, device, batch_size, seed, *,
+                     full_frames=False, channels=32):
     batches = []
     features, masks = None, None
     metadata = []
@@ -107,7 +108,8 @@ def capture_features(predictor, rows, directory, device, batch_size, seed, *, fu
         mean = images.new_tensor([0.485, 0.456, 0.406])[None, :, None, None]
         std = images.new_tensor([0.229, 0.224, 0.225])[None, :, None, None]
         with torch.inference_mode():
-            encoded = early_image_feature(predictor.forward_image((images - mean) / std))
+            encoded = early_image_feature(
+                predictor.forward_image((images - mean) / std), channels)
             encoded = encoded.to(device="cpu", dtype=torch.float16).numpy()
         if features is None:
             features = np.memmap(directory / "features.bin", mode="w+", dtype=np.float16,
@@ -241,18 +243,21 @@ def train(args):
     repo, revision = source_identity("lean")
     backbone_sha256 = file_sha256(args.backbone)
     initial_checkpoint = None
+    channels = 96 if getattr(args, "multiscale", False) else 32
     if args.initialize_from is not None:
         initial_checkpoint = file_sha256(args.initialize_from)
         initial_head, _, _ = load_acquisition_checkpoint(
             args.initialize_from, backbone_sha256=backbone_sha256,
             lean_source_revision=revision, device="cpu")
+        if initial_head.in_channels != channels:
+            raise ValueError("The initialization checkpoint must use the requested FGPI scales")
     predictor = build_author_predictor(
         SimpleNamespace(method="lean", checkpoint=args.backbone.resolve(), device=device), repo)
     args.output.mkdir(parents=True)
     with tempfile.TemporaryDirectory(prefix="fgpi_features_", dir=args.output) as directory:
         features, masks, metadata = capture_features(
             predictor, rows, Path(directory), device, args.encoder_batch_size, args.seed,
-            full_frames=args.full_frames)
+            full_frames=args.full_frames, channels=channels)
         del predictor
         if device == "mps":
             torch.mps.empty_cache()
@@ -266,7 +271,7 @@ def train(args):
         torch.manual_seed(args.seed)
         rng = np.random.default_rng(args.seed)
         if initial_checkpoint is None:
-            head = ForegroundAcquisitionHead(32)
+            head = ForegroundAcquisitionHead(channels)
         else:
             head = initial_head.requires_grad_(True)
         head.to(device)
@@ -299,14 +304,18 @@ def train(args):
                 best_score = score
                 best_state = {k: v.detach().cpu().clone() for k, v in head.state_dict().items()}
         head.load_state_dict(best_state)
-        probabilities, objectness = dev_predictions(
-            head, features, masks, metadata, dev_indices, args.batch_size, device)
-        gate, metrics, trials = calibrate(
-            head, features, masks, dev_indices, dev_present, probabilities, objectness, device)
+        gate, metrics, trials = None, None, []
+        if not getattr(args, "continuous_only", False):
+            probabilities, objectness = dev_predictions(
+                head, features, masks, metadata, dev_indices, args.batch_size, device)
+            gate, metrics, trials = calibrate(
+                head, features, masks, dev_indices, dev_present, probabilities, objectness, device)
     negative_examples = "empty_frames" if args.full_frames else "background_crops"
     provenance = {
         "backbone_sha256": backbone_sha256, "lean_source_revision": revision,
         "negative_examples": negative_examples,
+        "continuous_only": gate is None,
+        "early_fpn_channels": [32, 64] if channels == 96 else [32],
         "split_sha256": file_sha256(args.split_file),
         "manifest_sha256": file_sha256(args.manifest),
         "trainer_source_sha256": file_sha256(Path(__file__)),
@@ -334,6 +343,10 @@ def main():
     parser.add_argument("--device", default="auto")
     parser.add_argument("--full-frames", action="store_true",
                         help="Train directly on labeled positive and empty frames")
+    parser.add_argument("--multiscale", action="store_true",
+                        help="Fuse the existing 32- and 64-channel early FPN levels")
+    parser.add_argument("--continuous-only", action="store_true",
+                        help="Train foreground and presence logits without calibrating a prompt gate")
     parser.add_argument("--initialize-from", type=Path,
                         help="Continue training an FGPI head from the same backbone")
     parser.add_argument("--epochs", type=int, default=6)

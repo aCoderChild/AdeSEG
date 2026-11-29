@@ -42,7 +42,7 @@ I_t -> Image encoder/FPN -> early E_t^0, E_t^1; deep D_t
                   D_t + bank_{<t} -> native memory attention
                   native attention output + early skip -> native decoder -> mask_t
                   D_t + mask_t -> native memory encoder -> M_t
-                  E_t^0 + E_t^1 + M_t (+ predicted-mask prior) -> adapter -> Mtilde_t
+                  E_t^0 + E_t^1 + M_t + mask prior + presence -> adapter -> Mtilde_t
                   Mtilde_t -> native memory bank; later reads -> native TAMP
 ```
 
@@ -61,20 +61,21 @@ Let the two earlier image feature maps be
 `N_m=H_m W_m` and
 `A_l = P_l(AreaPool(E_t^(l), (H_m,W_m)))`,
 where each `P_l` maps `C_l -> C_h`.
-Let `Q(M_t)` map `C_m -> C_h` and
-`P(mask_t) = AreaPool(sigmoid(mask_logits_t), (H_m,W_m))`.
+Let `Q(M_t)` map `C_m -> C_h`,
+`P(mask_t) = AreaPool(sigmoid(mask_logits_t), (H_m,W_m))`,
+and `p_t = sigmoid(object_score_logits_t)` broadcast over the memory grid.
 The actual module computes a learned convolutional correction
 
 ```math
-Z_t = Mix_\theta([A_0, A_1, Q(M_t), P(mask_t)])
+Z_t = Mix_\theta([A_0, A_1, Q(M_t), P(mask_t), p_t])
 R_t = OutputProj_\theta(Z_t)
 s_t = max(\operatorname{Std}(M_t), 10^{-6})
 \Delta_t = \alpha s_t \tanh(R_t)
-\widetilde M_t = M_t + g_t\Delta_t
+\widetilde M_t = M_t + \Delta_t
 ```
 
-where the object-presence gate `g_t` is binary when
-`preserve_native_no_object=True` (default) and `alpha=0.25`.
+The adapter uses continuous object presence in the mixer with
+`alpha=0.25` by default.
 Ablation mode `no_mask` zeroes only the **explicit extra mask prior** in
 the adapter; the native `M_t` remains mask-conditioned.
 
@@ -100,13 +101,12 @@ Before floating-point rounding, `|tanh(z)| <= 1`, hence for each
 memory entry and channel/spatial position,
 
 ```math
-|\widetilde M_t[j]-M_t[j]| \le g_t\alpha\max(\operatorname{Std}(M_t),10^{-6})
+|\widetilde M_t[j]-M_t[j]| \le \alpha\max(\operatorname{Std}(M_t),10^{-6})
 ```
 
-with `alpha=0.25` by default. If `g_t=0`, the output is exactly
-the native no-object memory (the implementation checks this invariant).
-Finite-precision casting can introduce an additional small rounding
-difference; measure the actual BF16 stored values, not only FP32 deltas.
+The zero-initialized output projection reproduces native memory.
+Finite-precision casting can round small corrections away. Measure the
+actual BF16 stored values alongside the FP32 deltas.
 
 This bound controls the **magnitude** of the update, but it does not
 guarantee a meaningful *angular* change or preserve any mask accuracy.
@@ -115,8 +115,8 @@ guarantee a meaningful *angular* change or preserve any mask accuracy.
 
 Assume native SAM2 inference at frame `t` only uses frames through `t`,
 stored memory from earlier frames, and legal prompts through `t`.
-The adapter computes `Delta_t` solely from `E_t`, `M_t`, and the
-current predicted mask. Thus `Mtilde_t` depends only on information
+The adapter computes `Delta_t` from `E_t`, `M_t`, and the current
+predicted mask and object-presence score. Thus `Mtilde_t` depends only on information
 available by time `t`. By induction, all future memory reads of
 enriched historical entries remain causal. The independently generated
 GT-conditioned teacher memory is used **only in TRAIN capture/training**
@@ -175,7 +175,7 @@ relying on the presence of tensor branches in a diagram.
 | Source FPN stage/channel mismatch | Runtime shape, hierarchy and per-stage channel checks | Requires pinned Lean backbone |
 | Memory/positional encoding mismatch | Fail-closed native grid and positional checks | Cannot prove geometry is clinically meaningful |
 | Invalid anchor geometry/NaN | Fail-closed channel, rank and finite checks | Anchor availability may be legitimately zero |
-| No-object hallucinated memory correction | Exact native-memory preservation gate | May suppress useful recovery after false-negative presence |
+| False positives on empty frames | Continuous presence conditioning and a bounded residual | The adapter can still amplify erroneous foreground evidence |
 | FP32 update rounded away at write | BF16-value telemetry; run-level future-effect guard | Not a Dice gain guarantee |
 | Only last-frame memory changed | Causally effective future-write counter | Some sequences may legitimately have zero effective writes |
 | Oracle teacher correction unreachable | TRAIN teacher-feasibility audit | Teacher reconstruction is not propagation optimization |

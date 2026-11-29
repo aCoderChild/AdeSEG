@@ -1,7 +1,7 @@
 """Causal interactive inference for one Lean-SAM2 object."""
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import inspect
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -30,7 +30,8 @@ class InteractiveLeanVideoSession:
     """
 
     def __init__(self, source, prompt=None, predictor_factory=None, *,
-                 initialization_mode="mask_reprompt", propagation_context=None):
+                 initialization_mode="mask_reprompt", propagation_context=None,
+                 gradient_mode=False):
         if initialization_mode not in ("mask_reprompt", "direct_prompt"):
             raise ValueError("Unknown Lean initialization mode")
         if predictor_factory is None and callable(source) and prompt is None:
@@ -47,6 +48,9 @@ class InteractiveLeanVideoSession:
         self._received = []
         self._initialization_mode = initialization_mode
         self._propagation_context = propagation_context
+        if type(gradient_mode) is not bool:
+            raise ValueError("gradient_mode must be boolean")
+        self._gradient_mode = gradient_mode
         self._predictor = None
         self._state = None
         self._hooks = ExitStack()
@@ -83,7 +87,10 @@ class InteractiveLeanVideoSession:
                 lean_prompt_anchor.validate_automatic_anchor_prompt(
                     self._initialization_mode, frozen_prompt)
         try:
-            logits = self._advance(frame, frozen_prompt)
+            with self._execution_context():
+                logits = self._advance(frame, frozen_prompt)
+                if self._gradient_mode and frozen_prompt is not None:
+                    self._map_state_tensors(self._state, self._materialize_tensor)
         except Exception:
             self.close()
             raise
@@ -147,7 +154,20 @@ class InteractiveLeanVideoSession:
         if not mask_path or prompt.get("mask_sha256") != file_sha256(Path(mask_path)):
             raise ValueError("Frozen prompt mask checksum does not match")
 
-    @torch.inference_mode()
+    def _execution_context(self):
+        return nullcontext() if self._gradient_mode else torch.inference_mode()
+
+    def _propagate(self, predictor, state, current):
+        propagate = predictor.propagate_in_video
+        if self._gradient_mode:
+            # Lean's public propagation method is inference-mode decorated. The
+            # opt-in trainer path calls the same implementation without that
+            # decorator so adapter gradients can reach a future decoder output.
+            propagate = inspect.unwrap(type(predictor).propagate_in_video).__get__(
+                predictor, type(predictor))
+        return self._call_with_supported_kwargs(
+            propagate, state, start_frame_idx=current, reverse=False)
+
     def _advance(self, frame, prompt):
         current = len(self._received)
         if self._state is None:
@@ -183,8 +203,7 @@ class InteractiveLeanVideoSession:
             return None
 
         # The current frame is the final frame in the native state.
-        outputs = iter(self._call_with_supported_kwargs(
-            predictor.propagate_in_video, state, start_frame_idx=current, reverse=False))
+        outputs = iter(self._propagate(predictor, state, current))
         try:
             output = next(outputs, None)
             if (output is None or type(output[0]) is not int or output[0] != current
@@ -194,7 +213,9 @@ class InteractiveLeanVideoSession:
             shape = (1, 1, state["video_height"], state["video_width"])
             if list(object_ids) != [1] or tuple(logits.shape) != shape:
                 raise RuntimeError("Unexpected Lean streaming output")
-            result = logits[0, 0].detach().float().cpu().clone()
+            result = logits[0, 0].float()
+            if not self._gradient_mode:
+                result = result.detach().cpu().clone()
             if not bool(torch.isfinite(result).all().item()):
                 raise FloatingPointError("Nonfinite Lean streaming output")
             return result
@@ -241,6 +262,31 @@ class InteractiveLeanVideoSession:
         if not accepts_kwargs:
             kwargs = {key: value for key, value in kwargs.items() if key in parameters}
         return function(*args, **kwargs)
+
+    @staticmethod
+    def _materialize_tensor(value):
+        return value.clone() if value.is_inference() else value
+
+    def detach_memory(self):
+        """Truncate training gradients while retaining the causal memory state."""
+        if not self._gradient_mode or self._state is None:
+            raise RuntimeError("Gradient truncation requires an initialized training session")
+        self._map_state_tensors(self._state, torch.Tensor.detach)
+
+    @classmethod
+    def _map_state_tensors(cls, value, transform):
+        # Routing hooks hold references to Lean's mutable state containers.
+        if isinstance(value, torch.Tensor):
+            return transform(value)
+        if isinstance(value, dict):
+            for key, item in value.items():
+                value[key] = cls._map_state_tensors(item, transform)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                value[index] = cls._map_state_tensors(item, transform)
+        elif type(value) is tuple:
+            return tuple(cls._map_state_tensors(item, transform) for item in value)
+        return value
 
 
 def run_interactive_sequence(

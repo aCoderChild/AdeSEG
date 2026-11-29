@@ -102,12 +102,18 @@ def acquisition_loss(output, mask, *, objectness=None, dice_weight=1.0,
     return loss
 
 
-def early_image_feature(backbone):
+def early_image_feature(backbone, channels=32):
     """Get the native projected Lean-SAM2 feature used by FGPI."""
     levels = backbone["backbone_fpn"]
     if [v.shape[1] for v in levels] != [32, 64, 256]:
         raise RuntimeError("Pinned Lean early-FPN 32/64/256 contract changed")
-    return levels[0]
+    fine, coarse = levels[:2]
+    if channels == 32:
+        return fine
+    if channels != 96:
+        raise ValueError("Unsupported FGPI early feature channels")
+    fine = F.interpolate(fine, size=coarse.shape[-2:], mode="area")
+    return torch.cat((fine, coarse), dim=1)
 
 
 def visible_field_mask(rgb):
@@ -284,24 +290,29 @@ def _point_candidates(head, features, image_hw, gate, positives, negatives,
 
 
 def acquisition_checkpoint(head, gate, provenance):
-    return {"format": "adeseg_fgpi_acquisition_v1",
+    return {"format": ("adeseg_fgpi_acquisition_v1" if head.in_channels == 32
+                       else "adeseg_fgpi_acquisition_v2"),
+            "in_channels": head.in_channels,
             "state_dict": head.state_dict(),
             "hidden_channels": head.hidden_channels,
             "spatial_context": head.spatial_context,
             "joint_presence": head.joint_presence,
-            "gate": asdict(gate), "provenance": provenance}
+            "gate": None if gate is None else asdict(gate), "provenance": provenance}
 
 
 def load_acquisition_checkpoint(path, *, backbone_sha256, lean_source_revision, device):
     payload = torch.load(path, map_location="cpu", weights_only=True)
-    if payload["format"] != "adeseg_fgpi_acquisition_v1":
+    formats = {"adeseg_fgpi_acquisition_v1": 32, "adeseg_fgpi_acquisition_v2": 96}
+    channels = formats.get(payload["format"])
+    if channels is None or payload.get("in_channels", 32) != channels:
         raise ValueError("Unsupported FGPI acquisition checkpoint")
     provenance = payload["provenance"]
     if (provenance["backbone_sha256"] != backbone_sha256
             or provenance["lean_source_revision"] != lean_source_revision):
         raise ValueError("FGPI head was trained with different Lean-SAM2 features")
     head = ForegroundAcquisitionHead(
-        32, payload["hidden_channels"], spatial_context=payload.get("spatial_context", False),
+        channels, payload["hidden_channels"], spatial_context=payload.get("spatial_context", False),
         joint_presence=payload.get("joint_presence", False))
     head.load_state_dict(payload["state_dict"])
-    return head.to(device).eval().requires_grad_(False), AcquisitionGate(**payload["gate"]), provenance
+    gate = None if payload["gate"] is None else AcquisitionGate(**payload["gate"])
+    return head.to(device).eval().requires_grad_(False), gate, provenance

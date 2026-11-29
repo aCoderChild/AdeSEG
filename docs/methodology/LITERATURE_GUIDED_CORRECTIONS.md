@@ -93,12 +93,8 @@ GT-presence teacher on a GT-present frame. The default TRAIN-only
 remains \`--teacher-presence-mode predicted\` as an explicitly named
 supervision control. The teacher is never written into the live bank.
 
-The adapter still contains a conservative hard predicted-absence gate.
-On false-negative frames, this gate produces zero residual and therefore
-cannot learn to correct absence. The existing
-\`--allow-no-object-memory-fusion\` control can test this failure mode,
-with GT-empty false alarms monitored. Do NOT claim false-negative recovery
-from the default hard-gated model.
+The current adapter conditions its residual on the sigmoid object-presence
+score. Low presence scores can still contribute to a memory correction.
 
 The clipped teacher is the coordinate-wise Euclidean projection into
 the **bound** \(|\Delta_{t,j}|\le .95\alpha \sigma(M_t)\). This does not
@@ -117,23 +113,10 @@ Current objective (same-frame memory distillation):
 + \beta \operatorname{SmoothL1}(\widetilde M_t,M_t).
 \`\`\`
 
-A future-frame segmentation objective is conceptually more aligned with
-the clinical goal:
-
-\`\`\`math
-\mathcal L_{future} =
-\sum_{k=1}^K w_k \left(
-1-\operatorname{Dice}(
-\operatorname{SAM2}_{t+k}(\widetilde{\mathcal B}_{\le t+k-1}),
-Y_{t+k})
-\right).
-\`\`\`
-
-**The future-frame objective is NOT implemented.** Its formula is a
-possible follow-up study, not a claim about current trained checkpoints.
-It needs differentiable unrolling and careful handling of discrete native
-TAMP/TCIM decisions. The native upstream components must not be silently
-replaced to implement it.
+The causal rollout trainer in `training/causal_memory_fusion.py`
+scores subsequent frames with binary cross-entropy and foreground Dice.
+Each frame reads memory from earlier frames. Native TAMP and TCIM continue
+to govern token retention.
 
 ## Efficiency and mechanistic diagnostics
 

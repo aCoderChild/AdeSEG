@@ -59,7 +59,8 @@ def validate_direct_prompt(prompt, image_path):
     return True
 
 
-def load_frozen_prompts(path, videos, *, allow_empty=False, defer_asset_checks=False):
+def load_frozen_prompts(path, videos, *, allow_empty=False, defer_asset_checks=False,
+                        supervised_training=False, validate_direct_metadata=True):
     """One immutable prompt per eligible video; missing videos are explicit skips."""
     path = Path(path).resolve(strict=True)
     prompts = {}
@@ -79,8 +80,9 @@ def load_frozen_prompts(path, videos, *, allow_empty=False, defer_asset_checks=F
         if (video not in videos or video in prompts or type(frame_idx) is not int
                 or frame_idx not in {f.frame_index for f in videos[video]}):
             raise ValueError(f"Unknown, duplicate or invalid prompt at line {lineno}")
-        if row["prompt_origin"] != "automatic_mask":
-            raise ValueError("Only externally frozen automatic-mask prompts are supported")
+        expected_origin = "supervised_training_mask" if supervised_training else "automatic_mask"
+        if row["prompt_origin"] != expected_origin:
+            raise ValueError(f"Expected frozen prompts of origin {expected_origin}")
         image = next(f for f in videos[video] if f.frame_index == frame_idx)
         mask_path = (path.parent / str(row["mask_path"])).resolve()
         image_digest = require_digest(row["image_sha256"])
@@ -93,7 +95,7 @@ def load_frozen_prompts(path, videos, *, allow_empty=False, defer_asset_checks=F
             if (file_sha256(image.image_path) != image_digest
                     or file_sha256(mask_path) != mask_digest):
                 raise ValueError("Frozen prompt checksum mismatch")
-            if "direct_prompt" in row:
+            if validate_direct_metadata and "direct_prompt" in row:
                 validate_direct_prompt(row["direct_prompt"], image.image_path)
         prompts[video] = dict(row, resolved_mask=str(mask_path))
     if not prompts and not allow_empty:
@@ -103,7 +105,8 @@ def load_frozen_prompts(path, videos, *, allow_empty=False, defer_asset_checks=F
 
 def get_fusion(arm, checkpoint, checkpoint_sha256, backbone_sha256,
                train_manifest_sha256, device, input_mode="full",
-               initialization_mode="mask_reprompt"):
+               initialization_mode="mask_reprompt", *, fgpi_checkpoint_sha256=None,
+               lean_source_revision=None, indexed_spatial_rope=False):
     if input_mode not in EarlyFeatureMemoryFusion.INPUT_MODES:
         raise ValueError("Invalid fusion input mode")
     if arm != "fusion" and input_mode != "full":
@@ -128,27 +131,51 @@ def get_fusion(arm, checkpoint, checkpoint_sha256, backbone_sha256,
     from training.lean_memory_fusion import (
         TRAINING_PROTOCOL, TEACHER_TARGET_POLICIES, training_source_sha256,
     )
+    from training import causal_memory_fusion
     from training.split_guard import sha256 as training_sha256
     source_capture_sha = training_sha256(
         Path(__file__).resolve().parents[1] / "scripts/capture_lean_memory_train.py")
-    if (payload.get("training_protocol") != TRAINING_PROTOCOL
-            or payload.get("teacher_target_policy") not in TEACHER_TARGET_POLICIES
-            or payload.get("teacher_presence_mode") not in ("gt_mask", "predicted")
-            or payload.get("capture_initialization_mode") not in (
+    protocol = payload.get("training_protocol")
+    if protocol == TRAINING_PROTOCOL:
+        valid = (
+            fgpi_checkpoint_sha256 is None
+            and payload.get("teacher_target_policy") in TEACHER_TARGET_POLICIES
+            and payload.get("teacher_presence_mode") in ("gt_mask", "predicted")
+            and payload.get("capture_initialization_mode") in (
                 initialization_mode, "single_image_box")
-            or payload.get("fusion_input_mode") != input_mode
-            or payload.get("training_source_sha256") != training_source_sha256()
-            or payload.get("capture_source_sha256") != source_capture_sha
+            and payload.get("training_source_sha256") == training_source_sha256()
+            and payload.get("capture_source_sha256") == source_capture_sha
+            and type(payload.get("capture_count")) is int
+            and payload["capture_count"] >= 1
+        )
+    elif protocol == causal_memory_fusion.TRAINING_PROTOCOL:
+        if (not indexed_spatial_rope
+                or fgpi_checkpoint_sha256 is None
+                or payload.get("fgpi_checkpoint_sha256") != fgpi_checkpoint_sha256
+                or lean_source_revision is None
+                or payload.get("lean_source_revision") != lean_source_revision):
+            raise ValueError("Causal fusion requires the training FGPI checkpoint and Lean "
+                             "revision with indexed spatial RoPE")
+        valid = (
+            payload.get("training_initialization_mode") == initialization_mode
+            and payload.get("objectness_source") == "fgpi"
+            and payload.get("decoder_correction") == causal_memory_fusion.DECODER_CORRECTION
+            and payload["config"].get("decoder_correction") is True
+            and payload.get("training_source_sha256")
+            == training_sha256(Path(causal_memory_fusion.__file__))
+            and payload.get("indexed_spatial_rope") is True
+            and type(payload.get("training_steps")) is int
+            and payload["training_steps"] > 0
+        )
+    else:
+        valid = False
+    if (not valid or payload.get("fusion_input_mode") != input_mode
             or not isinstance(payload.get("split_file_sha256"), str)
-            or len(payload["split_file_sha256"]) != 64
-            or type(payload.get("capture_count")) is not int
-            or payload["capture_count"] < 1):
+            or len(payload["split_file_sha256"]) != 64):
         raise ValueError("Unverified memory-fusion training protocol or split receipt")
     config = MemoryFeatureFusionConfig(**payload["config"])
-    if payload.get("no_object_fusion_ablation") is not (
-            not config.preserve_native_no_object):
-        raise ValueError(
-            "Trained checkpoint presence-gate provenance disagrees with model config")
+    if payload.get("objectness_conditioning") != "sigmoid_broadcast_v1":
+        raise ValueError("Trained checkpoint lacks continuous objectness conditioning")
     fusion = EarlyFeatureMemoryFusion(config)
     fusion.load_trained_state(
         payload,

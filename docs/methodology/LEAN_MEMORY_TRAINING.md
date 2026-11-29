@@ -102,7 +102,7 @@ producer, backbone, source groups, split manifest and train manifest hashes,
 seed, optimizer settings, number of steps and the trained parameter values.
 It now also records a TRAIN-only teacher-target reachability diagnostic:
 the fraction of GT-conditioned memory elements outside the bounded residual,
-including samples blocked by the hard no-object gate. This is not a Dice
+including samples with low continuous object-presence scores. This is not a Dice
 score and cannot establish successful denoising.
 The inference entry point refuses a fake checkpoint lacking a matching
 training protocol and producer fingerprints.
