@@ -28,7 +28,9 @@ from scripts.run_lean_memory_fusion_ablation import (
     load_frozen_prompts, file_sha256, require_digest,
     initialize_frozen_lean_prompt,
 )
-from training.split_guard import sha256, validate_train_sources
+from training.split_guard import (
+    contains_forbidden_source, reject_forbidden_video_sources, sha256, validate_train_sources,
+)
 
 
 def downsample_capture_features(features, sizes, native_memory,
@@ -268,6 +270,7 @@ def build_captures(args):
     videos = load_manifest(args.manifest.resolve(strict=True), "train",
                            require_contiguous=True, require_jpeg=True,
                            safe_output_ids=True)
+    reject_forbidden_video_sources(videos)
     prompts = load_frozen_prompts(args.prompt_manifest, videos)
     split = json.loads(args.split_file.resolve(strict=True).read_text("utf8"))
     group_map = json.loads(args.group_map.resolve(strict=True).read_text("utf8"))
@@ -284,6 +287,13 @@ def build_captures(args):
             or set(split["train"]) & set(split["test"])
             or set(split["dev"]) & set(split["test"])):
         raise ValueError("Unsealed/overlapping TRAIN source groups")
+    if (any(contains_forbidden_source(value)
+            for values in split.values() for value in values)
+            or any(contains_forbidden_source(value)
+                   for value in group_map)
+            or any(contains_forbidden_source(value)
+                   for value in group_map.values())):
+        raise ValueError("PolypGen is forbidden from public memory-training captures")
     output.mkdir(parents=True)
     records = []
     for video, frames in sorted(videos.items()):

@@ -83,7 +83,7 @@ def validate_dev_capture_manifest(rows, partition, receipt):
         raise ValueError("Validation partition mismatch")
 
 
-def prepare(output, polypgen):
+def prepare(output, polypgen=None):
     archive = output / "data/kvasir-seg.zip"
     destination = output / "data"
     protocol_files = [output / "protocol" / name for name in (
@@ -108,9 +108,11 @@ def prepare(output, polypgen):
     images = sorted(p for p in image_dir.iterdir() if p.suffix.lower() in (".jpg", ".png"))
     if len(images) != 1000:
         raise ValueError(f"Expected official 1000-image Kvasir-SEG, found {len(images)}")
-    polyp_images = sorted(polypgen.glob("*/images/*.jpg"))
-    if not polyp_images:
-        raise ValueError("PolypGen image-only overlap audit has no inputs")
+    polyp_images = []
+    if polypgen is not None:
+        polyp_images = sorted(polypgen.glob("*/images/*.jpg"))
+        if not polyp_images:
+            raise ValueError("PolypGen image-only overlap audit has no inputs")
     reference = [image_signature(p) for p in polyp_images]
     signatures = [image_signature(p) for p in images]
     components = duplicate_components(signatures)
@@ -133,7 +135,9 @@ def prepare(output, polypgen):
                      "annotation_sha256": file_sha256(mask)})
     split = {part: sorted({r["source_group"] for r in rows if r["split"] == part})
              for part in ("train", "dev")}
-    split["test"] = [f"polypgen_seq{i}" for i in range(1, 24)]
+    # PolypGen is an overlap-audit input only. It is never a training,
+    # validation, calibration, or test partition in this clean protocol.
+    split["test"] = []
     write_json(output / "protocol/kvasir_images.json", rows)
     write_json(output / "protocol/split_file.json", split)
     write_json(output / "protocol/data_audit.json", {
@@ -145,6 +149,9 @@ def prepare(output, polypgen):
         "polypgen_images_checked": len(reference),
         "duplicate_policy": "decoded SHA256 or 64-bit dHash Hamming distance <= 2",
         "limitations": "Image similarity audit is not proof of patient independence or absence of all near duplicates.",
+        "evaluation_scope": "Kvasir-SEG public split only; PolypGen excluded from train/dev/test",
+        "overlap_audit": ("decoded SHA-256 or 64-bit dHash Hamming distance <= 2"
+                           if polyp_images else "not run; no PolypGen data supplied"),
     })
     print("PREPARED", len(rows), "images; excluded", len(excluded), flush=True)
 

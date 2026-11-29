@@ -26,13 +26,27 @@ from adeseg.modules.fgpi.acquisition import (
 from datasets.io import load_binary_mask
 from scripts.run_author_baseline import build_author_predictor, source_identity
 from scripts.run_lean_memory_fusion_ablation import file_sha256
+from training.split_guard import contains_forbidden_source
 
 
 def load_partition(manifest, split_file):
     rows = json.loads(manifest.read_text())
     groups = json.loads(split_file.read_text())
+    if not isinstance(groups, dict) or set(groups) not in (
+            {"train", "dev"}, {"train", "dev", "test"}):
+        raise ValueError("FGPI split must contain train and dev, with optional test")
+    if any(not isinstance(groups[name], list)
+           or len(groups[name]) != len(set(groups[name]))
+           or any(not isinstance(value, str) or not value.strip()
+                  for value in groups[name])
+           for name in groups):
+        raise ValueError("FGPI split groups must be unique nonempty strings")
+    if any(contains_forbidden_source(value)
+           for values in groups.values() for value in values):
+        raise ValueError("PolypGen is forbidden from public FGPI partitions")
     train, dev = set(groups["train"]), set(groups["dev"])
-    if not train or not dev or train & dev:
+    test = set(groups.get("test", []))
+    if not train or not dev or train & dev or train & test or dev & test:
         raise ValueError("Train and dev source groups must be disjoint")
     ids = set()
     observed = {"train": set(), "dev": set()}
@@ -41,6 +55,10 @@ def load_partition(manifest, split_file):
         split = row["split"]
         if split not in observed or row["image_id"] in ids:
             raise ValueError("Invalid partition row")
+        if any(contains_forbidden_source(row.get(field)) for field in (
+                "source_group", "source_dataset", "dataset", "video_id",
+                "image_id", "image", "mask")):
+            raise ValueError("PolypGen records are forbidden from public FGPI data")
         ids.add(row["image_id"])
         observed[split].add(row["source_group"])
         for path_key, digest_key in (("image", "image_sha256"), ("mask", "annotation_sha256")):

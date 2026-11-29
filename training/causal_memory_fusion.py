@@ -29,7 +29,7 @@ from modeling.lean_memory_feature_fusion import (
 from scripts.run_author_baseline import build_author_predictor, source_identity
 from scripts.run_lean_memory_fusion_ablation import load_frozen_prompts
 from scripts.train_fgpi_acquisition import examples, load_partition
-from training.split_guard import sha256
+from training.split_guard import contains_forbidden_source, reject_forbidden_video_sources, sha256
 
 
 TRAINING_PROTOCOL = "interactive_causal_rollout_feedback_mask_v6"
@@ -99,16 +99,27 @@ def train(args):
     hashes = {f"{key}_sha256": sha256(path) for key, path in paths.items()}
     implementation_hash = implementation_sha256()
     split = json.loads(args.split_file.read_text("utf8"))
+    if (not isinstance(split, dict) or set(split) != {"train", "dev", "test"}
+            or any(not isinstance(split[name], list)
+                   or any(not isinstance(value, str) or not value.strip()
+                          for value in split[name])
+                   or len(split[name]) != len(set(split[name]))
+                   for name in split)
+            or any(contains_forbidden_source(value)
+                   for values in split.values() for value in values)):
+        raise ValueError("Causal split contains invalid or forbidden source groups")
     train_videos = set(split["train"])
-    if set(split) != {"train", "dev", "test"} or train_videos.intersection(
-            set(split["dev"]) | set(split["test"])):
-        raise ValueError("Causal training requires a disjoint TRAIN video partition")
+    dev_videos, test_videos = set(split["dev"]), set(split["test"])
+    if train_videos & (dev_videos | test_videos) or dev_videos & test_videos:
+        raise ValueError("Causal training requires disjoint video partitions")
     images = load_manifest(args.image_manifest, "train", require_contiguous=True,
                            require_jpeg=True, require_masks=False)
     labels = load_manifest(args.labeled_manifest, "train", require_contiguous=True,
                            require_jpeg=True)
-    if set(images) != set(labels) or not set(images) <= train_videos:
+    if set(images) != set(labels) or set(images) != train_videos:
         raise ValueError("TRAIN manifests must cover the same sealed sequences")
+    reject_forbidden_video_sources(images)
+    reject_forbidden_video_sources(labels)
     for video, frames in images.items():
         if [(f.frame_index, f.image_path.resolve()) for f in frames] != [
                 (f.frame_index, f.image_path.resolve()) for f in labels[video]]:

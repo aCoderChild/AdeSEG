@@ -35,7 +35,7 @@ def jsonl(path: Path, rows: list[dict]) -> None:
 
 
 def prepare(kvasir_root: Path, cvc_root: Path, hyperkvasir_root: Path,
-            polypgen_root: Path, output: Path) -> dict:
+            polypgen_root: Path | None, output: Path) -> dict:
     kvasir_root = kvasir_root.resolve(strict=True)
     cvc_root = cvc_root.resolve(strict=True)
     output = output.resolve()
@@ -51,9 +51,12 @@ def prepare(kvasir_root: Path, cvc_root: Path, hyperkvasir_root: Path,
                        for image in (hyperkvasir_root / category).glob("*.jpg"))
     if not negatives or len({p.parent.name for p in negatives}) != 2:
         raise ValueError("Supply HyperKvasir cecum and retroflex-rectum JPEGs")
-    polypgen_images = sorted(polypgen_root.glob("*/images/*.jpg"))
-    if not polypgen_images:
-        raise ValueError("Supply the held-out PolypGen images for an overlap audit")
+    polypgen_images = []
+    if polypgen_root is not None:
+        polypgen_root = polypgen_root.resolve(strict=True)
+        polypgen_images = sorted(polypgen_root.glob("*/images/*.jpg"))
+        if not polypgen_images:
+            raise ValueError("PolypGen overlap-audit directory has no images")
 
     metadata_path = cvc_root / "metadata.csv"
     if not metadata_path.is_file():
@@ -173,6 +176,7 @@ def prepare(kvasir_root: Path, cvc_root: Path, hyperkvasir_root: Path,
 
     split_file = {part: sorted({row["source_group"] for row in fgpi_rows if row["split"] == part})
                   for part in ("train", "dev")}
+    split_file["test"] = []
     causal_split_file = {part: sorted({row["video_id"] for row in causal_images if row["split"] == part})
                          for part in ("train", "dev")}
     causal_split_file["test"] = []
@@ -197,7 +201,9 @@ def prepare(kvasir_root: Path, cvc_root: Path, hyperkvasir_root: Path,
         "polypgen_images_audited": len(polypgen_images),
         "excluded_still_images": sum(component in excluded_stills for component in components),
         "excluded_cvc_sequences": sorted(excluded_cvc, key=int),
-        "overlap_audit": "decoded SHA-256 or 64-bit dHash Hamming distance <= 2",
+        "overlap_audit": ("decoded SHA-256 or 64-bit dHash Hamming distance <= 2"
+                           if polypgen_images else "not run; no PolypGen data supplied"),
+        "evaluation_scope": "Public Kvasir-SEG, CVC-ClinicDB, and HyperKvasir only; PolypGen excluded",
         "cvc_temporal_reindex": "global frame_id sorted within sequence, then 0-based",
         "training_prompt_origin": "CVC first-frame ground-truth masks",
         "negative_examples": "HyperKvasir cecum and retroflex-rectum landmark labels",
@@ -212,8 +218,8 @@ def main(argv=None):
     parser.add_argument("--kvasir-root", type=Path, required=True)
     parser.add_argument("--cvc-root", type=Path, required=True)
     parser.add_argument("--hyperkvasir-root", type=Path, required=True)
-    parser.add_argument("--polypgen-root", type=Path, required=True,
-                        help="Held-out images for the overlap audit only")
+    parser.add_argument("--polypgen-root", type=Path,
+                        help="Optional held-out images for an overlap audit only")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     print(json.dumps(prepare(args.kvasir_root, args.cvc_root, args.hyperkvasir_root,

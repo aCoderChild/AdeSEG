@@ -10,6 +10,24 @@ import json
 from pathlib import Path
 
 
+_FORBIDDEN_SOURCE_MARKERS = ("polypgen",)
+
+
+def contains_forbidden_source(value):
+    return (isinstance(value, (str, Path))
+            and any(marker in str(value).casefold()
+                    for marker in _FORBIDDEN_SOURCE_MARKERS))
+
+
+def reject_forbidden_video_sources(videos):
+    for video, frames in videos.items():
+        if contains_forbidden_source(video) or any(
+                contains_forbidden_source(path) or contains_forbidden_source(path.resolve())
+                for frame in frames for path in (frame.image_path, frame.mask_path)
+                if path is not None):
+            raise ValueError("PolypGen videos and paths are forbidden in public training data")
+
+
 def sha256(path):
     h = hashlib.sha256()
     with Path(path).open("rb") as handle:
@@ -30,6 +48,9 @@ def validate_train_sources(manifest_path, split_file, *, file_field):
                 any(not isinstance(v, str) or not v.strip() for v in values) or
                 len(values) != len(set(values))):
             raise ValueError("Each split must contain unique nonempty source groups")
+        if any(contains_forbidden_source(value) for value in values):
+            raise ValueError(
+                "PolypGen source groups are forbidden in TRAIN/DEV/TEST partitions")
         groups[name] = set(values)
     if not groups["train"]:
         raise ValueError("No training source groups")
@@ -47,10 +68,17 @@ def validate_train_sources(manifest_path, split_file, *, file_field):
         group = row.get("source_group")
         if not isinstance(group, str) or group not in groups["train"]:
             raise ValueError("Capture source_group not in sealed train partition")
+        for field in ("source_dataset", "dataset", "video_id", "image_id"):
+            if contains_forbidden_source(row.get(field)):
+                raise ValueError("PolypGen records are forbidden in training manifests")
         name = row.get(file_field)
         if not isinstance(name, str) or not name.endswith(".pt"):
             raise ValueError("Capture file name missing or not a .pt file")
+        if contains_forbidden_source(name):
+            raise ValueError("PolypGen capture paths are forbidden in training manifests")
         path = (manifest_path.parent / name).resolve(strict=True)
+        if contains_forbidden_source(path):
+            raise ValueError("PolypGen capture paths are forbidden in training manifests")
         if not path.is_file() or path in seen:
             raise ValueError("Duplicate or missing capture file")
         seen.add(path)
