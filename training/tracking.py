@@ -34,6 +34,11 @@ def start_wandb(
         config=config,
         dir=str(wandb_dir),
         tags=tags,
+        settings=wandb.Settings(
+            init_timeout=300,
+            x_graphql_timeout_seconds=120,
+            x_graphql_retry_max=3,
+        ),
         **({"id": resume_run_id, "resume": "must"} if resume_run_id else {}),
     )
     tracking = {

@@ -21,12 +21,14 @@ import torch.nn.functional as F
 from adeseg.device import resolve_device
 from adeseg.modules.fgpi.acquisition import (
     AcquisitionGate, ForegroundAcquisitionHead, acquisition_checkpoint,
-    acquisition_loss, early_image_feature, learned_candidate, load_acquisition_checkpoint,
+    MultiScaleForegroundAcquisitionHead, acquisition_loss, early_image_feature,
+    learned_candidate, load_acquisition_checkpoint,
 )
 from datasets.io import load_binary_mask
 from scripts.run_author_baseline import build_author_predictor, source_identity
 from scripts.run_lean_memory_fusion_ablation import file_sha256
 from training.split_guard import contains_forbidden_source
+from training.tracking import finalize_tracking, start_wandb
 
 
 def load_partition(manifest, split_file):
@@ -261,7 +263,7 @@ def train(args):
     repo, revision = source_identity("lean")
     backbone_sha256 = file_sha256(args.backbone)
     initial_checkpoint = None
-    channels = 96 if getattr(args, "multiscale", False) else 32
+    channels = 352 if getattr(args, "multiscale", False) else 32
     if args.initialize_from is not None:
         initial_checkpoint = file_sha256(args.initialize_from)
         initial_head, _, _ = load_acquisition_checkpoint(
@@ -272,6 +274,23 @@ def train(args):
     predictor = build_author_predictor(
         SimpleNamespace(method="lean", checkpoint=args.backbone.resolve(), device=device), repo)
     args.output.mkdir(parents=True)
+    run = None
+    if args.wandb_mode != "disabled":
+        run = start_wandb(
+            project=args.wandb_project,
+            entity=args.wandb_entity,
+            name=args.wandb_name,
+            mode=args.wandb_mode,
+            base_url=args.wandb_base_url,
+            config={
+                "epochs": args.epochs, "batch_size": args.batch_size,
+                "encoder_batch_size": args.encoder_batch_size, "seed": args.seed,
+                "multiscale": args.multiscale, "feature_channels": channels,
+                "manifest": str(args.manifest), "split_file": str(args.split_file),
+            },
+            output_dir=args.output,
+            tags=["fgpi", "lean-sam2", "multiscale" if args.multiscale else "single-scale"],
+        )
     with tempfile.TemporaryDirectory(prefix="fgpi_features_", dir=args.output) as directory:
         features, masks, metadata = capture_features(
             predictor, rows, Path(directory), device, args.encoder_batch_size, args.seed,
@@ -289,7 +308,8 @@ def train(args):
         torch.manual_seed(args.seed)
         rng = np.random.default_rng(args.seed)
         if initial_checkpoint is None:
-            head = ForegroundAcquisitionHead(channels)
+            head = (MultiScaleForegroundAcquisitionHead()
+                    if args.multiscale else ForegroundAcquisitionHead(channels))
         else:
             head = initial_head.requires_grad_(True)
         head.to(device)
@@ -318,6 +338,8 @@ def train(args):
                        dev_objectness_bce=presence_loss, selection_score=score)
             history.append(row)
             print(json.dumps(row), flush=True)
+            if run is not None:
+                run.log(row, step=epoch)
             if score > best_score:
                 best_score = score
                 best_state = {k: v.detach().cpu().clone() for k, v in head.state_dict().items()}
@@ -333,7 +355,7 @@ def train(args):
         "backbone_sha256": backbone_sha256, "lean_source_revision": revision,
         "negative_examples": negative_examples,
         "continuous_only": gate is None,
-        "early_fpn_channels": [32, 64] if channels == 96 else [32],
+        "early_fpn_channels": [32, 64, 256] if channels == 352 else [32],
         "split_sha256": file_sha256(args.split_file),
         "manifest_sha256": file_sha256(args.manifest),
         "trainer_source_sha256": file_sha256(Path(__file__)),
@@ -352,6 +374,14 @@ def train(args):
     report = dict(provenance=provenance, history=history, calibration=metrics, gate_trials=trials)
     (args.output / "training.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(metrics), flush=True)
+    if run is not None:
+        finalize_tracking(
+            run, args.output,
+            {"best_selection_score": max(history, key=lambda r: r["selection_score"])["selection_score"],
+             "selected_epoch": provenance["selected_epoch"], "feature_channels": channels},
+            ("fgpi_acquisition.pt", "training.json"),
+        )
+        run.finish()
 
 
 def main():
@@ -362,15 +392,20 @@ def main():
     parser.add_argument("--full-frames", action="store_true",
                         help="Train directly on labeled positive and empty frames")
     parser.add_argument("--multiscale", action="store_true",
-                        help="Fuse the existing 32- and 64-channel early FPN levels")
+                        help="Fuse the frozen 32-, 64-, and 256-channel FPN levels")
     parser.add_argument("--continuous-only", action="store_true",
                         help="Train foreground and presence logits without calibrating a prompt gate")
     parser.add_argument("--initialize-from", type=Path,
                         help="Continue training an FGPI head from the same backbone")
-    parser.add_argument("--epochs", type=int, default=6)
+    parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--encoder-batch-size", type=int, default=2)
     parser.add_argument("--seed", type=int, default=20261125)
+    parser.add_argument("--wandb-mode", choices=("online", "offline", "disabled"), default="online")
+    parser.add_argument("--wandb-base-url", default="https://forge.coreweave.com/api/wandb")
+    parser.add_argument("--wandb-entity", default="adenoid-hypertrophy")
+    parser.add_argument("--wandb-project", default="multi-scale")
+    parser.add_argument("--wandb-name", default=None)
     args = parser.parse_args()
     if min(args.epochs, args.batch_size, args.encoder_batch_size) < 1:
         parser.error("Epoch and batch counts must be positive")

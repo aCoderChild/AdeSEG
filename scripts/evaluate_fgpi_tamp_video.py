@@ -207,7 +207,8 @@ def evaluate(args):
         allow_missing_prompts=True,
         fgpi_recovery_checkpoint=args.acquisition_checkpoint if args.fgpi_recovery else None,
     )
-    if (run["labels_read_during_inference"] or run["prediction_arms"] != ["native"]
+    expected_prediction_arm = ["native"] if args.fusion_checkpoint is None else ["fusion"]
+    if (run["labels_read_during_inference"] or run["prediction_arms"] != expected_prediction_arm
             or run["initialization_mode"] != initialization
             or run["propagation_mask_source"] != "native_sam2"
             or run["automatic_tamp_anchor_source"] != "frozen_automatic_mask"
@@ -291,8 +292,8 @@ def main(argv=None):
     parser.add_argument("--imgsz", type=int, default=DEFAULT_YOLO_IMAGE_SIZE)
     parser.add_argument("--yolo-conf", type=float, default=DEFAULT_YOLO_CONFIDENCE)
     parser.add_argument("--acquisition-checkpoint", type=Path, required=True)
-    parser.add_argument("--positives", type=int, choices=range(1, 9), default=1)
-    parser.add_argument("--negatives", type=int, choices=range(1, 9), default=1)
+    parser.add_argument("--positives", type=int, choices=range(1, 9), default=5)
+    parser.add_argument("--negatives", type=int, choices=range(1, 9), default=5)
     parser.add_argument("--unrestricted-points", action="store_true",
                         help="Allow points anywhere in the frame for a matched control")
     parser.add_argument("--sequence-23", action="store_true",

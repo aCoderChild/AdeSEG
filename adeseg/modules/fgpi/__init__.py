@@ -5,15 +5,17 @@ from dataclasses import dataclass
 
 from .prompts import apply_fgpi_prompt
 from .acquisition import (
-    AcquisitionGate, ForegroundAcquisitionHead, acquisition_loss,
+    AcquisitionGate, ForegroundAcquisitionHead, MultiScaleForegroundAcquisitionHead,
+    PromptRetention,
+    acquisition_loss,
     learned_candidate, visible_field_mask,
 )
 
 
 @dataclass(frozen=True)
 class FGPIConfig:
-    positive_points: int = 1
-    negative_points: int = 1
+    positive_points: int = 5
+    negative_points: int = 5
 
     def __post_init__(self):
         if (type(self.positive_points) is not int
@@ -45,4 +47,5 @@ class FGPI:
 
 
 __all__ = ["FGPI", "FGPIConfig", "AcquisitionGate",
-           "ForegroundAcquisitionHead", "acquisition_loss", "visible_field_mask"]
+           "ForegroundAcquisitionHead", "MultiScaleForegroundAcquisitionHead", "PromptRetention",
+           "acquisition_loss", "visible_field_mask"]

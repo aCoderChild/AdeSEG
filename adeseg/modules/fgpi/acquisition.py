@@ -16,6 +16,25 @@ from torch import nn
 import torch.nn.functional as F
 
 
+@dataclass(frozen=True)
+class PromptRetention:
+    """Small deterministic hysteresis gate for frame-to-frame prompt clusters."""
+
+    keep_threshold: float = 0.5
+    replace_threshold: float = 0.7
+
+    def __post_init__(self):
+        if not (0 <= self.keep_threshold < self.replace_threshold <= 1):
+            raise ValueError("Prompt retention thresholds must satisfy 0<=keep<replace<=1")
+
+    def select(self, previous, candidate, *, previous_score, candidate_score):
+        if previous is None:
+            return candidate if candidate_score >= self.keep_threshold else None
+        if previous_score >= self.keep_threshold:
+            return candidate if candidate_score >= self.replace_threshold else previous
+        return candidate if candidate_score >= self.keep_threshold else None
+
+
 class ForegroundAcquisitionHead(nn.Module):
     """Predict a dense foreground logit map and a frame-level objectness logit."""
 
@@ -75,6 +94,63 @@ class ForegroundAcquisitionHead(nn.Module):
         return {"foreground_logits": foreground_logits, "objectness_logits": objectness_logits}
 
 
+class MultiScaleForegroundAcquisitionHead(nn.Module):
+    """Fuse the frozen fine, mid, and deep Lean-SAM2 FPN stages."""
+
+    stage_channels = (32, 64, 256)
+
+    def __init__(self, hidden_channels: int = 64, stage_width: int = 32):
+        super().__init__()
+        if type(hidden_channels) is not int or hidden_channels < 1:
+            raise ValueError("hidden_channels must be a positive integer")
+        if type(stage_width) is not int or stage_width < 1:
+            raise ValueError("stage_width must be a positive integer")
+        self.in_channels = sum(self.stage_channels)
+        self.hidden_channels = hidden_channels
+        self.stage_width = stage_width
+        self.spatial = nn.Sequential(
+            nn.Conv2d(stage_width * len(self.stage_channels), hidden_channels, 3, padding=1,
+                      bias=False),
+            nn.GroupNorm(1, hidden_channels),
+            nn.GELU(),
+            nn.Conv2d(hidden_channels, 1, 1),
+        )
+        self.projections = nn.ModuleList(
+            nn.Conv2d(channels, stage_width, 1, bias=False)
+            for channels in self.stage_channels
+        )
+        self.objectness = nn.Sequential(
+            nn.Linear(2 * hidden_channels, hidden_channels),
+            nn.GELU(),
+            nn.Linear(hidden_channels, 1),
+        )
+
+    def forward(self, features: torch.Tensor, image_hw=None):
+        if features.ndim == 3:
+            features = features.unsqueeze(0)
+        if (features.ndim != 4 or features.shape[1] != self.in_channels
+                or not torch.isfinite(features).all()):
+            raise ValueError("features must be finite [B,352,H,W] tensors")
+        pieces = torch.split(features, self.stage_channels, dim=1)
+        target_size = pieces[0].shape[-2:]
+        projected = []
+        for feature, projection in zip(pieces, self.projections):
+            if feature.shape[-2:] != target_size:
+                feature = F.interpolate(feature, size=target_size, mode="area")
+            projected.append(projection(feature))
+        fused = torch.cat(projected, dim=1)
+        hidden = self.spatial[:3](fused)
+        foreground_logits = self.spatial[3](hidden)
+        pooled = torch.cat((hidden.mean(dim=(2, 3)), hidden.amax(dim=(2, 3))), dim=1)
+        objectness_logits = self.objectness(pooled).squeeze(1)
+        if image_hw is not None:
+            if len(image_hw) != 2 or any(type(x) is not int or x < 2 for x in image_hw):
+                raise ValueError("image_hw must contain two positive integer dimensions")
+            foreground_logits = F.interpolate(
+                foreground_logits, size=image_hw, mode="bilinear", align_corners=False)
+        return {"foreground_logits": foreground_logits, "objectness_logits": objectness_logits}
+
+
 def acquisition_loss(output, mask, *, objectness=None, dice_weight=1.0,
                      objectness_weight=0.25):
     """Compute dense BCE plus Dice loss and optional frame objectness loss."""
@@ -107,11 +183,18 @@ def early_image_feature(backbone, channels=32):
     levels = backbone["backbone_fpn"]
     if [v.shape[1] for v in levels] != [32, 64, 256]:
         raise RuntimeError("Pinned Lean early-FPN 32/64/256 contract changed")
-    fine, coarse = levels[:2]
+    fine, coarse, deep = levels
     if channels == 32:
         return fine
     if channels != 96:
-        raise ValueError("Unsupported FGPI early feature channels")
+        if channels != 352:
+            raise ValueError("Unsupported FGPI early feature channels")
+        target = coarse.shape[-2:]
+        return torch.cat((
+            F.interpolate(fine, size=target, mode="area"),
+            coarse,
+            F.interpolate(deep, size=target, mode="area"),
+        ), dim=1)
     fine = F.interpolate(fine, size=coarse.shape[-2:], mode="area")
     return torch.cat((fine, coarse), dim=1)
 
@@ -198,7 +281,7 @@ def learned_candidate(head, features, image_hw, *, gate, positives, negatives,
 
 @torch.no_grad()
 def clustered_candidates(head, features, image_hw, *, gate, eligible_mask,
-                         positives=3, negatives=3, output=None):
+                         positives=5, negatives=5, output=None):
     """Return prompts with a shared foreground cluster and two background choices."""
     candidates, _, _ = _point_candidates(
         head, features, image_hw, gate, positives, negatives, eligible_mask,
@@ -290,19 +373,25 @@ def _point_candidates(head, features, image_hw, gate, positives, negatives,
 
 
 def acquisition_checkpoint(head, gate, provenance):
-    return {"format": ("adeseg_fgpi_acquisition_v1" if head.in_channels == 32
-                       else "adeseg_fgpi_acquisition_v2"),
+    if isinstance(head, MultiScaleForegroundAcquisitionHead):
+        format_name = "adeseg_fgpi_acquisition_v3"
+    else:
+        format_name = ("adeseg_fgpi_acquisition_v1" if head.in_channels == 32
+                       else "adeseg_fgpi_acquisition_v2")
+    return {"format": format_name,
             "in_channels": head.in_channels,
             "state_dict": head.state_dict(),
             "hidden_channels": head.hidden_channels,
-            "spatial_context": head.spatial_context,
-            "joint_presence": head.joint_presence,
+            "spatial_context": getattr(head, "spatial_context", False),
+            "joint_presence": getattr(head, "joint_presence", False),
+            "stage_width": getattr(head, "stage_width", None),
             "gate": None if gate is None else asdict(gate), "provenance": provenance}
 
 
 def load_acquisition_checkpoint(path, *, backbone_sha256, lean_source_revision, device):
     payload = torch.load(path, map_location="cpu", weights_only=True)
-    formats = {"adeseg_fgpi_acquisition_v1": 32, "adeseg_fgpi_acquisition_v2": 96}
+    formats = {"adeseg_fgpi_acquisition_v1": 32, "adeseg_fgpi_acquisition_v2": 96,
+               "adeseg_fgpi_acquisition_v3": 352}
     channels = formats.get(payload["format"])
     if channels is None or payload.get("in_channels", 32) != channels:
         raise ValueError("Unsupported FGPI acquisition checkpoint")
@@ -310,9 +399,13 @@ def load_acquisition_checkpoint(path, *, backbone_sha256, lean_source_revision, 
     if (provenance["backbone_sha256"] != backbone_sha256
             or provenance["lean_source_revision"] != lean_source_revision):
         raise ValueError("FGPI head was trained with different Lean-SAM2 features")
-    head = ForegroundAcquisitionHead(
-        channels, payload["hidden_channels"], spatial_context=payload.get("spatial_context", False),
-        joint_presence=payload.get("joint_presence", False))
+    if payload["format"] == "adeseg_fgpi_acquisition_v3":
+        head = MultiScaleForegroundAcquisitionHead(
+            payload["hidden_channels"], payload.get("stage_width") or 32)
+    else:
+        head = ForegroundAcquisitionHead(
+            channels, payload["hidden_channels"], spatial_context=payload.get("spatial_context", False),
+            joint_presence=payload.get("joint_presence", False))
     head.load_state_dict(payload["state_dict"])
     gate = None if payload["gate"] is None else AcquisitionGate(**payload["gate"])
     return head.to(device).eval().requires_grad_(False), gate, provenance

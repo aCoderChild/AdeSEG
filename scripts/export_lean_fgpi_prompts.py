@@ -308,7 +308,7 @@ def produce_sequence(predictor, frames, detections, output, *,
 def export_lean_prompts(manifest, detections, detector_checkpoint,
                         detector_sha256, backbone, backbone_sha256,
                         output, *, acquisition_checkpoint, split="dev",
-                        positives=1, negatives=1, device="auto",
+                        positives=5, negatives=5, device="auto",
                         detector_model=None, detector_options=None,
                         restrict_visible_field=True, decoder_iou_threshold=None,
                         admission_calibration=None):
@@ -472,8 +472,8 @@ def main(argv=None):
     p.add_argument("--split", choices=("train", "dev", "test"), default="dev")
     p.add_argument("--acquisition-checkpoint", type=Path, required=True,
                    help="Kvasir-trained learned FGPI acquisition checkpoint")
-    p.add_argument("--positives", type=int, default=1)
-    p.add_argument("--negatives", type=int, default=1)
+    p.add_argument("--positives", type=int, default=5)
+    p.add_argument("--negatives", type=int, default=5)
     p.add_argument("--decoder-iou-threshold", type=float,
                    help="Admit using smoothed FGPI presence times SAM2 predicted IoU")
     p.add_argument("--admission-calibration", type=Path,

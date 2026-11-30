@@ -30,6 +30,7 @@ from scripts.run_author_baseline import build_author_predictor, source_identity
 from scripts.run_lean_memory_fusion_ablation import load_frozen_prompts
 from scripts.train_fgpi_acquisition import examples, load_partition
 from training.split_guard import contains_forbidden_source, reject_forbidden_video_sources, sha256
+from training.tracking import finalize_tracking, start_wandb
 
 
 TRAINING_PROTOCOL = "interactive_causal_rollout_feedback_mask_v6"
@@ -138,7 +139,8 @@ def train(args):
     head, _, provenance = load_acquisition_checkpoint(
         args.fgpi_checkpoint, backbone_sha256=hashes["backbone_sha256"],
         lean_source_revision=revision, device=device)
-    if (head.in_channels != 96 or provenance.get("negative_examples") != "empty_frames"
+    if (head.in_channels != 352 or provenance.get("early_fpn_channels") != [32, 64, 256]
+            or provenance.get("negative_examples") != "empty_frames"
             or provenance.get("manifest_sha256") != hashes["still_manifest_sha256"]
             or provenance.get("split_sha256") != hashes["still_split_sha256"]):
         raise ValueError("Causal fusion requires the authenticated multiscale public FGPI partition")
@@ -150,6 +152,25 @@ def train(args):
     fusion = EarlyFeatureMemoryFusion(
         MemoryFeatureFusionConfig(decoder_correction=True)
     ).to(device).train()
+    run = None
+    if args.wandb_mode != "disabled":
+        run = start_wandb(
+            project=args.wandb_project,
+            entity=args.wandb_entity,
+            name=args.wandb_name,
+            mode=args.wandb_mode,
+            base_url=args.wandb_base_url,
+            config={
+                "epochs": args.epochs, "lr": args.lr,
+                "decoder_lr": args.decoder_lr, "still_pairs": args.still_pairs,
+                "seed": args.seed, "fusion_input_mode": "full",
+                "indexed_spatial_rope": True,
+                "fgpi_checkpoint": str(args.fgpi_checkpoint),
+                "backbone": str(args.backbone),
+            },
+            output_dir=output.parent,
+            tags=["lean-sam2", "memory-fusion", "causal-rollout", "multiscale"],
+        )
     optimizer = torch.optim.AdamW([
         {"params": [param for name, param in fusion.named_parameters()
                     if not name.startswith("decoder.")]},
@@ -177,7 +198,9 @@ def train(args):
     still_supervised_present = 0
     still_supervised_empty = 0
     max_decoder_gradient_norm = 0.0
+    epoch_history = []
     for epoch in range(args.epochs):
+        epoch_start = len(stats)
         order = sorted(images)
         random.Random(args.seed + epoch).shuffle(order)
         for video in order:
@@ -238,6 +261,16 @@ def train(args):
                         session.step(frames[start])
                     rollout_seed_frames += 1
             print(f"epoch={epoch + 1} video={video} optimizer_steps={steps}", flush=True)
+        epoch_items = stats[epoch_start:]
+        epoch_row = {
+            "epoch": epoch + 1,
+            "loss": sum(item[0] for item in epoch_items) / max(len(epoch_items), 1),
+            "optimizer_steps": steps,
+            "max_gradient_norm": max((item[1] for item in epoch_items), default=0.0),
+        }
+        epoch_history.append(epoch_row)
+        if run is not None:
+            run.log(epoch_row, step=epoch + 1)
     if (not stats or not any(norm > 0 for _, norm, _ in stats)
             or max_decoder_gradient_norm <= 0 or fusion.is_identity_initialized()):
         raise RuntimeError("Causal training did not learn a memory residual")
@@ -265,6 +298,7 @@ def train(args):
         "max_decoder_gradient_norm": max_decoder_gradient_norm,
         "learned_memory_residual": not fusion.is_identity_initialized(),
         "last_train_loss": stats[-1][0], "fgpi_memory_writes": len(fgpi_writes),
+        "epoch_history": epoch_history,
         "memory_writes_quantized_changed": sum(
             row["changed_elements_after_bf16"] > 0 for row in telemetry),
     }
@@ -277,6 +311,19 @@ def train(args):
     receipt["checkpoint_sha256"] = sha256(output)
     with receipt_path.open("x", encoding="utf8") as handle:
         json.dump(receipt, handle, indent=2)
+    history_path = output.with_suffix(output.suffix + ".training.json")
+    history_path.write_text(
+        json.dumps({"receipt": receipt, "history": epoch_history}, indent=2) + "\n",
+        encoding="utf8",
+    )
+    if run is not None:
+        finalize_tracking(
+            run, output.parent,
+            {"epochs": args.epochs, "training_steps": steps,
+             "last_train_loss": stats[-1][0]},
+            (output.name, receipt_path.name, history_path.name),
+        )
+        run.finish()
     return receipt
 
 
@@ -295,6 +342,11 @@ def main():
     parser.add_argument("--decoder-lr", type=float, default=1e-2)
     parser.add_argument("--still-pairs", type=int, default=64)
     parser.add_argument("--seed", type=int, default=20261128)
+    parser.add_argument("--wandb-mode", choices=("online", "offline", "disabled"), default="online")
+    parser.add_argument("--wandb-base-url", default="https://forge.coreweave.com/api/wandb")
+    parser.add_argument("--wandb-entity", default="adenoid-hypertrophy")
+    parser.add_argument("--wandb-project", default="multi-scale")
+    parser.add_argument("--wandb-name", default=None)
     print(json.dumps(train(parser.parse_args()), indent=2))
 
 

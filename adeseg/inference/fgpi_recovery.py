@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 
 from adeseg.modules.fgpi.acquisition import (
-    clustered_candidates, early_image_feature, visible_field_mask,
+    PromptRetention, clustered_candidates, early_image_feature, visible_field_mask,
 )
 
 
@@ -95,6 +95,8 @@ class FGPIRecovery:
         self.reference_feature = None
         self.reference_centroid = None
         self.uncertain_streak = 0
+        self.prompt_retention = PromptRetention()
+        self.retained_prompt = None
 
     @contextmanager
     def before_memory_write(self, state, frames):
@@ -223,12 +225,14 @@ class FGPIRecovery:
         h, w = visible.shape
         prompts = clustered_candidates(
             self.head, early, (h, w), gate=self.gate, eligible_mask=visible, output=evidence)
+        if self.retained_prompt is not None:
+            prompts = {"retained": self.retained_prompt, **prompts}
         levels = backbone["backbone_fpn"][-predictor.num_feature_levels:]
         features = levels[-1] + predictor.no_mem_embed.reshape(1, -1, 1, 1)
-        best = None
-        best_stats = None
-        best_iou = float("-inf")
-        for prompt in prompts.values():
+        previous = None
+        best_new = None
+        best_new_score = float("-inf")
+        for strategy, prompt in prompts.items():
             coords = early.new_tensor(prompt["point_coords"], dtype=torch.float32)
             coords *= predictor.image_size / coords.new_tensor([w, h])
             points = {
@@ -245,9 +249,28 @@ class FGPIRecovery:
             predicted_iou = float(candidate[2].max())
             similarity, centroid_jump = self._identity_scores(candidate_stats)
             score = predicted_iou * similarity
-            if (self.gate.min_area <= area <= self.gate.max_area
-                    and similarity >= self.gate.min_appearance_similarity
-                    and centroid_jump <= self.gate.max_centroid_jump
-                    and score > best_iou):
-                best, best_stats, best_iou = candidate, candidate_stats, score
-        return (best, best_stats) if best is not None else None
+            valid = (self.gate.min_area <= area <= self.gate.max_area
+                     and similarity >= self.gate.min_appearance_similarity
+                     and centroid_jump <= self.gate.max_centroid_jump)
+            if not valid:
+                continue
+            if strategy == "retained":
+                previous = (prompt, candidate, candidate_stats, score)
+            elif score > best_new_score:
+                best_new = (prompt, candidate, candidate_stats)
+                best_new_score = score
+
+        previous_prompt = None if previous is None else previous[0]
+        previous_score = 0.0 if previous is None else previous[3]
+        new_prompt = None if best_new is None else best_new[0]
+        selected_prompt = self.prompt_retention.select(
+            previous_prompt, new_prompt,
+            previous_score=previous_score, candidate_score=best_new_score)
+        if selected_prompt is None:
+            self.retained_prompt = None
+            return None
+        if previous is not None and selected_prompt is previous_prompt:
+            self.retained_prompt = previous_prompt
+            return previous[1], previous[2]
+        self.retained_prompt = selected_prompt
+        return best_new[1], best_new[2]

@@ -512,7 +512,7 @@ def run_inference(*, image_manifest, split, prompt_manifest, backbone,
         "propagation_memory_mask_source": (
             "unsuppressed_decoder" if unsuppressed_memory_masks or raw_memory_encoding_only
             else "native_sam2"),
-        "prediction_arms": ["native"],
+        "prediction_arms": ["native" if native_only else "fusion"],
         "mask_rule": "logits > 0",
         "propagation_image_encoder": "dense_hiera" if dense_propagation_encoder else "native_lean",
         "labels_read_during_inference": False,
