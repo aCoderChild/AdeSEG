@@ -1,6 +1,9 @@
-# FGPI implementation notes
+# Historical FGPI implementation notes
 
-**Status:** active box-free acquisition path. The earlier detector-conditioned
+These notes describe an earlier point-only acquisition policy. See the
+[current FGPI implementation](FGPI.md) for the December experiment.
+
+The experiment used a box-free acquisition path. The earlier detector-conditioned
 pseudo-anchor design is retained only as historical context in
 `FGPI_TTMR_YOLO_FAILURE_HANDOFF_20261125.md`.
 

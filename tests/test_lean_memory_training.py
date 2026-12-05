@@ -7,19 +7,19 @@ import json
 import pytest
 import torch
 
-from adeseg.lean_memory_feature_fusion import (
+from modeling.memory.memory_feature_fusion import (
     EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig,
 )
 from scripts.capture_lean_memory_train import (
     downsample_capture_features, oracle_teacher_presence_logits,
 )
 from scripts.run_lean_memory_fusion_ablation import file_sha256, get_fusion
-from training.lean_memory_fusion import (
+from modeling.training.memory_fusion_trainer import (
     train, read_capture, TRAINING_PROTOCOL, audit_teacher_feasibility,
     feasible_teacher_memory,
 )
-from training.split_guard import sha256
-from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
+from modeling.training.split_guard import sha256
+from modeling.inference.memory_fusion_runtime import route_memory_feature_fusion
 
 
 def real_geometry_capture():
@@ -267,7 +267,7 @@ def test_invalid_capture_shape_and_sealed_group_rejected(tmp_path):
 def test_unverified_trainer_checkpoint_cannot_be_loaded_for_live_inference(tmp_path):
     manifest, split, capture = setup_training(tmp_path)
     model = EarlyFeatureMemoryFusion()
-    from adeseg.lean_memory_feature_fusion import implementation_sha256
+    from modeling.memory.memory_feature_fusion import implementation_sha256
     payload = {
         "format": model.CHECKPOINT_FORMAT, "config": asdict(model.config),
         "implementation_sha256": implementation_sha256(),

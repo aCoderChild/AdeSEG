@@ -5,8 +5,8 @@ import numpy as np
 from PIL import Image
 import pytest
 
-from adeseg.research.protocol import digest
-from adeseg.research.med_video_contract import (
+from modeling.research.protocol import digest
+from modeling.research.med_video_contract import (
     EVAL_FIXED, MODEL_CONFIG, encode_prompt_records,
     load_med_video_contract, prompt_records, verify_med_run_receipt,
 )

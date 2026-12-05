@@ -6,10 +6,9 @@ For commands, strict frozen-input controls, model checkpoints and
 independent scoring, use the
 [active memory-fusion protocol](LEAN_MEMORY_FUSION_PREFLIGHT.md).
 
-**Status boundary:** the active memory-fusion runner consumes frozen
-automatic initial-mask prompts; it does not yet execute the full
-YOLO/FGPI-to-Lean pipeline. The integrated evaluation runs separately via
-`scripts.evaluate_fgpi_tamp_video`.
+The capture-based memory study uses frozen automatic prompts for matched
+comparisons. The [December architecture and results](../methodology/ARCHITECTURE_PIPELINE.md)
+cover the integrated acquisition and causal recovery experiments.
 
 ## Study design
 
@@ -28,9 +27,8 @@ Use a frozen dataset manifest, pinned detector and SAM2/Lean-SAM2 checkpoints, f
 
 All M2–M5 arms must be trained on the **same sealed TRAIN capture
 cohort**, use fixed image-only inference inputs, and be paired at the
-video/source-group level. An unrolled temporal segmentation loss is
-**not** implemented; the trainer presently uses same-frame
-ground-truth-conditioned memory distillation as a surrogate target.
+video/source-group level for this capture-based experiment. The causal
+rollout trainer separately supports a later-frame segmentation loss.
 
 Before claiming any benefit, verify BF16-effective writes that precede
 subsequent evaluated frames, TAMP anchor availability, native/identity
@@ -40,10 +38,11 @@ partial comparisons are explicitly exploratory.
 
 ## FGPI and modified-TAMP evaluation
 
-Evaluate how well box-free FGPI acquires the target and how well Lean-SAM2
-propagates it after the frozen mask seeds TAMP anchors. Record the pinned
-Lean-SAM2 checkpoint and memory-fusion setting. YOLO output may contribute
-independent evidence to the admission score.
+Measure how well independent FGPI points and YOLO boxes acquire the target
+and how well Lean-SAM2 propagates the selected initialization. Record the
+checkpoint, selected prompt mode, initialization mode and memory-fusion
+setting. The December runs use frozen-mask replay with the explicit TAMP
+anchor hook disabled.
 
 ## Primary outcomes
 

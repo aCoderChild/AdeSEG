@@ -13,9 +13,8 @@ import torch
 
 from datasets.io import load_label_mask
 from datasets.video import load_manifest
-from modeling.medsam2_latest import verify_medsam2_latest
-from adeseg.backbones.medsam2 import MEDSAM2_LATEST_SHA256
-from adeseg.research.med_video_contract import load_med_video_contract
+from modeling.backbones.medsam2_adapter import MEDSAM2_LATEST_SHA256, verify_medsam2_latest
+from modeling.research.med_video_contract import load_med_video_contract
 
 
 def validate_curated_manifest(path, *, max_frames=24, label_id=1):

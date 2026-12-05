@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from datasets.io import load_label_mask
 from datasets.video import load_manifest
-from evaluation.segmentation import calculate_scores
+from modeling.evaluation.segmentation_metrics import calculate_scores
 from scripts.run_cmsa_polypgen import sha
 
 

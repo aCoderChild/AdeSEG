@@ -74,7 +74,7 @@ GT-mask initialization**, not automatic detection.
 ## CPU-only local checks
 
 ```bash
-python -m compileall -q adeseg datasets evaluation modeling scripts training tests
+python -m compileall -q datasets modeling scripts tests
 python -m pytest -q tests
 python -m scripts.infer_med_video --help
 python -m scripts.evaluate_med_video --help
@@ -126,6 +126,6 @@ All three descriptive temporal measures (adjacent mask IoU, relative area
 change and normalized centroid displacement) are reported separately from
 foreground-present Dice and empty-frame false alarms.
 
-`adeseg.research.lifecycle` accepts a new six-stage schema version 2; schema
+`modeling.research.lifecycle` accepts a new six-stage schema version 2; schema
 version 1 remains compatible with its original four stages. Any missing stage
 is explicitly incomplete and therefore cannot be reported as reproduced.

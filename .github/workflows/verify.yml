@@ -37,7 +37,7 @@ jobs:
           print("NumPy:", numpy.__version__, "pytest:", pytest.__version__)
           PY
       - name: Compile source
-        run: python -m compileall -q adeseg datasets evaluation modeling scripts training tests
+        run: python -m compileall -q datasets modeling scripts tests
       - name: Run complete CPU test suite
         run: python -m pytest -q tests --junitxml=build/pytest.xml
       - name: Upload CPU test report

@@ -1,6 +1,6 @@
 """CPU smoke tests of the clean scientific research interfaces."""
 import torch
-from adeseg.losses.foreground_preservation import positive_teacher_penalty, positive_preservation_penalty
+from modeling.losses.foreground_preservation import positive_teacher_penalty, positive_preservation_penalty
 
 def test_teacher_preservation_is_zero_on_unchanged_teacher():
     native=torch.tensor([[[[2.,0.],[-2.,-1024.]]]])

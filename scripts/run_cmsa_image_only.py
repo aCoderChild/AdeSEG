@@ -19,7 +19,7 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 
-from adeseg.device import resolve_device
+from modeling.device import resolve_device
 from datasets.video import load_manifest
 from scripts import run_cmsa_polypgen as historical
 

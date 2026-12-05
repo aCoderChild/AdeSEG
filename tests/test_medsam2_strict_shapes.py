@@ -1,16 +1,17 @@
 """Strict checkpoint tensor geometry: fail closed before mutating the model."""
-import sys
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import torch
 from torch import nn
 import pytest
 
-# Mirror the supported factory's vendored SAM2 config/import registration.
 ROOT = Path(__file__).resolve().parents[1]
-SAM2_ROOT = str(ROOT / "external" / "MedSAM2")
-if SAM2_ROOT not in sys.path:
-    sys.path.insert(0, SAM2_ROOT)
-from sam2.build_sam import _load_checkpoint
+# The loader can be tested without importing either checkout as top-level sam2.
+SPEC = spec_from_file_location("_medsam2_checkpoint_tests",
+                              ROOT / "external/MedSAM2/sam2/build_sam.py")
+MEDSAM2_BUILD = module_from_spec(SPEC)
+SPEC.loader.exec_module(MEDSAM2_BUILD)
+_load_checkpoint = MEDSAM2_BUILD._load_checkpoint
 
 
 class TinyMedModel(nn.Module):

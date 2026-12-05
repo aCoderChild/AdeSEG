@@ -40,9 +40,8 @@ legacy dependency tree; use the backup for strict run reproduction.
   `configs/sam2.1/sam2.1_hiera_t.yaml` within its selected author source.
   The bundled MedSAM2 package also has its own 512-pixel Tiny configurations.
   Their config strings cannot be swapped without validation.
-- **Code:** `modeling/medsam2.py`, original vendored
-  `external/MedSAM2/`, and hash-checked
-  `modeling/medsam2_latest.py`.
+- **Code:** `modeling/backbones/medsam2_adapter.py` verifies the checkpoint and
+  loads the vendored predictor from `external/MedSAM2/`.
 - **Evidence:** [MedSAM2 selected high-res comparison](https://drive.google.com/file/d/1rIQRCOE9aHxfVpprNbyrk8dIzc2r5sub/view)
   and [teacher-preserving four-sequence analysis](https://drive.google.com/file/d/1xbxi2dWPbSalk1emae7LsDSSua7qNZ1_/view).
 - **High-res four-target results:** equal-patient mean 0.5223 (selected)

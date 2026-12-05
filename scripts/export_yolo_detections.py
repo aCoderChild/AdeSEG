@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from adeseg.device import resolve_device
+from modeling.device import resolve_device
 from datasets.video import load_manifest
 from scripts.infer_med_video import sha256
 
@@ -129,7 +129,8 @@ def export_detections(manifest, model, detector_checkpoint, output, *,
     return write_detection_export(
         manifest, checkpoint, output, rows, split=split,
         image_only_manifest=image_only_manifest,
-        total_frames=sum(len(frames) for frames in videos.values()), **options)
+        total_frames=sum(len(frames) for frames in videos.values()),
+        processed_frames={name: len(frames) for name, frames in videos.items()}, **options)
 
 
 def main(argv=None):

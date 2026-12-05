@@ -12,8 +12,8 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-from adeseg.device import SUPPORTED_DEVICES, resolve_device
-from adeseg.lean_memory_feature_fusion import (
+from modeling.device import SUPPORTED_DEVICES, resolve_device
+from modeling.memory.memory_feature_fusion import (
     EarlyFeatureMemoryFusion,
     MemoryFeatureFusionConfig,
     implementation_sha256,
@@ -23,7 +23,7 @@ from scripts.kvasir_memory_experiment import (
     validate_dev_capture_manifest,
     write_json,
 )
-from training.lean_memory_fusion import (
+from modeling.training.memory_fusion_trainer import (
     feasible_teacher_memory,
     read_capture,
     training_source_sha256,

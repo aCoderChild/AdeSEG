@@ -1,4 +1,8 @@
-# Early-FPN-enriched temporal memory on Lean-SAM2 (experimental)
+# Two-scale memory distillation on Lean-SAM2
+
+This page describes the capture-based experiment. The [current architecture](../../README.md)
+also documents the three-scale causal rollout trainer, which learns from later-frame
+segmentation losses on labeled videos.
 
 ## Why this is a distinct experiment
 
@@ -55,8 +59,8 @@ trained temporal cross-attention mechanism is reproduced.
 
 ## Files
 
-- adeseg/lean_memory_feature_fusion.py — trainable adapter and immutable config.
-- adeseg/inference/lean_memory_feature_fusion.py — scoped native memory hook.
+- modeling/memory/memory_feature_fusion.py — trainable adapter and immutable config.
+- modeling/inference/memory_fusion_runtime.py — scoped native memory hook.
 - tests/test_lean_memory_feature_fusion.py — CPU shape, parity, provenance,
   mixed-precision, no-object and causal routing tests.
 
@@ -66,8 +70,8 @@ enable this module; main's baseline outputs are unchanged by default.
 For an untrained identity smoke:
 
 ~~~python
-from adeseg.lean_memory_feature_fusion import EarlyFeatureMemoryFusion
-from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
+from modeling.memory.memory_feature_fusion import EarlyFeatureMemoryFusion
+from modeling.inference.memory_fusion_runtime import route_memory_feature_fusion
 
 adapter = EarlyFeatureMemoryFusion().to(predictor.device).eval()
 events = []
@@ -87,15 +91,12 @@ the trainable + hook sources, verified backbone SHA256, frozen training
 manifest SHA256 and a positive training-step count. Metadata verification
 is not proof that a model was trained correctly.
 
-**Current training/evaluation tools:** TRAIN-only teacher-memory captures
+The capture-based experiment uses TRAIN-only teacher-memory captures
 (`scripts/capture_lean_memory_train.py`), supervised offline
-oracle-mask memory distillation (`training/lean_memory_fusion.py`),
+oracle-mask memory distillation (`modeling/training/memory_fusion_trainer.py`),
 matched native/identity/learned video inference and independent Dice
-scoring are implemented. See [training guide](LEAN_MEMORY_TRAINING.md).
-This is NOT differentiable end-to-end video training. There is no trained
-fusion checkpoint, completed real-video smoke, full video Dice result or
-clinical evidence supplied here. Author Lean inference uses inference_mode
-and cannot simply be used as a video-backpropagating training loop.
+scoring. The distillation loss supervises saved memory tensors. See the
+[training guide](LEAN_MEMORY_TRAINING.md).
 
 ## Predeclared ablations
 
@@ -148,7 +149,7 @@ Mechanism ablations for B2:
 ## Test commands
 
 ~~~bash
-python -m compileall -q adeseg/lean_memory_feature_fusion.py adeseg/inference/lean_memory_feature_fusion.py tests/test_lean_memory_feature_fusion.py
+python -m compileall -q modeling/memory/memory_feature_fusion.py modeling/inference/memory_fusion_runtime.py tests/test_lean_memory_feature_fusion.py
 python -m pytest -q tests/test_lean_memory_feature_fusion.py
 python -m pytest -q tests
 ~~~

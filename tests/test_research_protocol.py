@@ -5,10 +5,10 @@ import sys
 from pathlib import Path
 import pytest
 
-from adeseg.research.protocol import load_protocol, verify_protocol, comparison_key
-from adeseg.research.lifecycle import run_stage
-from adeseg.research.data import validate_video_manifest
-from adeseg.research.ablation import paired_comparison
+from modeling.research.protocol import load_protocol, verify_protocol, comparison_key
+from modeling.research.lifecycle import run_stage
+from modeling.research.data import validate_video_manifest
+from modeling.research.ablation import paired_comparison
 
 def make_protocol(tmp_path, experiment_id="baseline", prompt="oracle_mask"):
     manifest = tmp_path / "manifest.jsonl"
@@ -168,7 +168,7 @@ def test_ablation_rejects_modified_checkpoint_file(tmp_path):
                           tmp_path / "candidate.csv")
 
 def test_schema_v2_supports_six_real_stages_and_source_integrity(tmp_path):
-    from adeseg.research.lifecycle import main as lifecycle_main
+    from modeling.research.lifecycle import main as lifecycle_main
     protocol = make_protocol(tmp_path)
     cfg = json.loads(protocol.read_text())
     cfg["schema_version"] = 2
@@ -192,7 +192,7 @@ def test_schema_v2_supports_six_real_stages_and_source_integrity(tmp_path):
     assert receipt["status"] == "completed"
 
 def test_schema_v1_rejects_unimplemented_sixth_stage(tmp_path):
-    from adeseg.research.lifecycle import main as lifecycle_main
+    from modeling.research.lifecycle import main as lifecycle_main
     protocol = make_protocol(tmp_path)
     with pytest.raises(SystemExit):
         lifecycle_main(["run", "--protocol", str(protocol),

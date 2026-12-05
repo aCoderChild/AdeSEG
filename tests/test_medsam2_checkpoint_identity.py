@@ -1,7 +1,7 @@
 """MedSAM2-Latest must never be mistaken for the separate Hiera-B+ Lean result."""
 import hashlib
 import pytest
-from modeling.medsam2_latest import (
+from modeling.backbones.medsam2_adapter import (
     MEDSAM2_LATEST_SHA256,
     verify_medsam2_latest,
 )

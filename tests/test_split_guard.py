@@ -5,7 +5,7 @@ import json
 import pytest
 from datasets.video import ManifestFrame
 
-from training.split_guard import (
+from modeling.training.split_guard import (
     contains_forbidden_source, reject_forbidden_video_sources, validate_train_sources,
 )
 

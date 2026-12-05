@@ -10,7 +10,7 @@ The architecture draws on `backup/experiment-full-20261118`.
 |---|---|---|
 | Native / zero-residual / trained inference | `scripts/run_lean_memory_fusion_ablation.py` | Source implementation; requires real Lean checkout, checkpoint and videos |
 | TRAIN-only native/oracle memory capture | `scripts/capture_lean_memory_train.py` | Source implementation; requires same resources and sealed groups |
-| Offline **oracle-memory distillation** | `training/lean_memory_fusion.py` | CPU/MPS/CUDA code and synthetic tests |
+| Offline **oracle-memory distillation** | `modeling/training/memory_fusion_trainer.py` | CPU/MPS/CUDA code and synthetic tests |
 | Independent paired Dice/IoU scoring | `scripts/score_lean_memory_ablations.py` | Operates only on frozen outputs |
 | Live end-to-end gradient-through-future-video training | Not implemented | Research extension; do NOT claim it is trained this way |
 | Real GPU/MPS propagation and benchmark results | Not executed here | Must be measured separately |
@@ -84,7 +84,7 @@ a source-group and a SHA256 of itself and its producer source.
 ## Stage 2: train ONLY the new residual adapter
 
 ```bash
-python -m training.lean_memory_fusion \
+python -m modeling.training.memory_fusion_trainer \
   --manifest /absolute/path/train_memory_capture/train_memory_captures.json \
   --split-file /absolute/path/group_partitions.json \
   --backbone-sha256 "$MODEL_SHA" \
@@ -165,9 +165,9 @@ held-out adenoid evidence after genuine adenoid evaluation.
 ## Required validation
 
 ```bash
-python -m compileall -q adeseg/lean_memory_feature_fusion.py \
-    adeseg/inference/lean_memory_feature_fusion.py \
-    scripts/capture_lean_memory_train.py training/lean_memory_fusion.py \
+python -m compileall -q modeling/memory/memory_feature_fusion.py \
+    modeling/inference/memory_fusion_runtime.py \
+    scripts/capture_lean_memory_train.py modeling/training/memory_fusion_trainer.py \
     scripts/run_lean_memory_fusion_ablation.py \
     scripts/score_lean_memory_ablations.py
 python -m pytest -q tests/test_lean_memory_feature_fusion.py \

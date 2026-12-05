@@ -1,6 +1,6 @@
 import pytest
 
-from modeling.medsam2 import _resolve_model_config
+from modeling.backbones.medsam2_adapter import _resolve_model_config
 
 
 def test_short_medsam2_config_is_resolved_from_vendored_configs_package():

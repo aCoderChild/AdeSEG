@@ -19,9 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 AUTHOR = ROOT / 'external/CMSA-Net/cmsa_project'
 REVISION = '4e4602e93211b5d0006a8a7415e8477de413b79d'
 sys.path.insert(0, str(ROOT))
-from adeseg.device import resolve_device
+from modeling.device import resolve_device
 from datasets.video import load_manifest, assert_disjoint_videos
-from evaluation.segmentation import calculate_scores
+from modeling.evaluation.segmentation_metrics import calculate_scores
 from datasets.io import load_label_mask
 
 

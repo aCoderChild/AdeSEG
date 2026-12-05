@@ -62,4 +62,5 @@ def test_no_target_class_creates_empty_frozen_detections(tmp_path):
     record=export_detections(manifest,FakeYOLO(),checkpoint,
                              tmp_path/"empty.jsonl",target_class=8)
     assert record["detected_frames"]==0
+    assert record["processed_frames_per_video"]=={"case1": 1}
     assert (tmp_path/"empty.jsonl").read_text()==""

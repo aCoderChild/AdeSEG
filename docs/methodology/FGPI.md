@@ -1,68 +1,25 @@
-# FGPI - Feature-Guided Prompt Initialization
+# Feature-Guided Prompt Initialization (FGPI)
 
-## Objective
+The December configuration aligns the 32-, 64- and 256-channel Lean-SAM2
+FPN maps on the middle grid. A learned head predicts positive and negative
+heatmaps and selects spatially separated points within the visible image.
+YOLO independently supplies an optional box.
 
-FGPI acquires an initial SAM 2 prompt from early Lean-SAM2 image features
-without using a detector box as a decoder prompt. It is the cold-start stage
-for videos whose first usable target frame must be found automatically.
+At initialization, the exporter decodes each available point-only, box-only
+and point-plus-box proposal through the native prompt encoder and mask
+decoder, with a fresh predictor state for each candidate. Admission uses
+image-derived evidence and the candidate's own decoder outputs. It freezes
+one admitted mask and records the source and availability frames. If no
+candidate is admitted, the runner abstains for the sequence.
 
-## Acquisition
+After initialization, the causal variant can use new FGPI points from the
+current image if the temporal prediction loses point support. An accepted
+correction can update that frame's memory entry. The completed runs use
+YOLO only for initialization. [Verified architecture and results](ARCHITECTURE_PIPELINE.md)
 
-A learned acquisition head consumes the frozen early FPN feature map. It
-predicts a dense foreground probability map and frame-level objectness. FGPI
-selects a small, spatially separated set of positive and negative points from
-those predictions. The prompt is therefore
+## Implementation
 
-\[
-\mathcal P_0 = \{P^+, P^-\}, \qquad b_0 = \varnothing.
-\]
-
-The native Lean-SAM2 decoder receives only these points. The dense foreground
-map evaluates the extent of the decoded mask across the image. The map and
-points share an acquisition head, so their errors can be correlated.
-
-The acquisition head is trained with foreground masks and frame-presence
-labels. At inference it returns objectness, foreground support, selected point
-coordinates, and provenance. If it cannot produce the configured positive and
-negative point budget, the frame is deferred.
-
-## Soft admission
-
-The decoded candidate receives a continuous score
-
-\[
-s = o\,\operatorname{softIoU}(F, M) + 0.10d,
-\qquad p_{\mathrm{admit}}=\sigma\left(\frac{s-0.50}{0.07}\right),
-\]
-
-where \(o\) is FGPI objectness, \(F\) is the dense foreground probability,
-\(M\) is the decoded mask, and \(d\) is optional independent detector
-support. Multiplication limits the score when either presence or mask support
-is weak. The sigmoid gives an uncalibrated admission probability. Each video
-uses one reproducible draw for all its acquisition attempts.
-
-An accepted candidate initializes Lean-SAM2 memory. A deferred candidate is
-retried on the next frame. Detector evidence can change the score, but it
-never supplies a box to the decoder and cannot initialize a video by itself.
-
-## Temporal handoff
-
-After admission, Lean-SAM2 propagates the initialized object. TAMP performs
-target-aware memory pruning, TCIM condenses temporal memory and retains
-selected insurance entries, and TARR routes encoder computation. The frozen
-mask seeds [TAMP anchors](TAMP.md) for Lean-SAM2's fixed-budget retention.
-
-## Software interfaces
-
-- `adeseg/modules/fgpi/acquisition.py` contains the acquisition head, gate,
-  point selection and soft-candidate construction.
-- `adeseg/modules/fgpi/__init__.py` exposes `FGPI.construct_box_free(...)`.
-- `adeseg/modules/fgpi/prompts.py` validates box-free provenance and calls the
-  native decoder with `box=None`.
-- `scripts/export_lean_fgpi_prompts.py` freezes prompts and masks with source
-  and checkpoint provenance.
-- `scripts/evaluate_fgpi_tamp_video.py` evaluates the integrated FGPI and
-  TAMP pipeline.
-
-References: [SAM 2](https://arxiv.org/abs/2408.00714),
-[Lean-SAM2](https://arxiv.org/abs/2607.19811).
+- Point heatmaps, quality head and point selection [acquisition_head.py](../../modeling/modules/fgpi/acquisition_head.py)
+- Isolated candidate decoding, admission and provenance [export_lean_fgpi_prompts.py](../../scripts/export_lean_fgpi_prompts.py)
+- Heatmap training and quality supervision [train_fgpi_acquisition.py](../../scripts/train_fgpi_acquisition.py)
+- Current-frame recovery [fgpi_recovery.py](../../modeling/inference/fgpi_recovery.py)

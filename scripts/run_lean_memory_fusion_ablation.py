@@ -25,166 +25,23 @@ import numpy as np
 from PIL import Image
 import torch
 
-from adeseg.device import resolve_device
-from adeseg.inference import lean_prompt_anchor
-from adeseg.inference.lean_prompt import (
+from modeling.device import resolve_device
+from modeling.inference import prompt_anchor_runtime
+from modeling.inference.lean_fusion_checkpoint import get_fusion
+from modeling.prompts.manifest import load_frozen_prompts, require_digest, validate_direct_prompt
+from modeling.prompts.replay import (
     file_sha256,
     initialize_frozen_lean_prompt,
     load_frozen_prompt_mask,
 )
-from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
+from modeling.inference.memory_fusion_runtime import route_memory_feature_fusion
 from datasets.video import load_manifest, stage_frames
-from adeseg.lean_memory_feature_fusion import (
-    EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig, implementation_sha256,
+from modeling.memory.memory_feature_fusion import (
+    EarlyFeatureMemoryFusion, implementation_sha256,
 )
 
 
 FORMAT = "adeseg_lean_memory_fusion_video_v3"
-
-
-def require_digest(value):
-    if not (isinstance(value, str) and len(value) == 64
-            and all(c in "0123456789abcdef" for c in value)):
-        raise ValueError("Expected lowercase SHA256 digest")
-    return value
-
-
-def validate_direct_prompt(prompt, image_path):
-    """Validate frozen FGPI points against the original image dimensions."""
-    from adeseg.modules.fgpi.prompts import validate_box_free_prompt
-
-    with Image.open(image_path) as im:
-        width, height = im.size
-    validate_box_free_prompt(prompt, (height, width))
-    return True
-
-
-def load_frozen_prompts(path, videos, *, allow_empty=False, defer_asset_checks=False,
-                        supervised_training=False, validate_direct_metadata=True):
-    """One immutable prompt per eligible video; missing videos are explicit skips."""
-    path = Path(path).resolve(strict=True)
-    prompts = {}
-    for lineno, line in enumerate(path.read_text("utf8").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"Bad prompt JSON line {lineno}") from exc
-        expected = {"video_id", "frame_index", "mask_path", "image_sha256",
-                    "mask_sha256", "prompt_origin"}
-        if (not isinstance(row, dict)
-                or set(row) not in (expected, expected | {"direct_prompt"})):
-            raise ValueError(f"Unexpected prompt fields on line {lineno}")
-        video, frame_idx = row["video_id"], row["frame_index"]
-        if (video not in videos or video in prompts or type(frame_idx) is not int
-                or frame_idx not in {f.frame_index for f in videos[video]}):
-            raise ValueError(f"Unknown, duplicate or invalid prompt at line {lineno}")
-        expected_origin = "supervised_training_mask" if supervised_training else "automatic_mask"
-        if row["prompt_origin"] != expected_origin:
-            raise ValueError(f"Expected frozen prompts of origin {expected_origin}")
-        image = next(f for f in videos[video] if f.frame_index == frame_idx)
-        mask_path = (path.parent / str(row["mask_path"])).resolve()
-        image_digest = require_digest(row["image_sha256"])
-        mask_digest = require_digest(row["mask_sha256"])
-        if image.mask_path is not None and mask_path == image.mask_path.resolve():
-            raise ValueError("GT-path prompt leakage")
-        if not defer_asset_checks:
-            if not mask_path.is_file():
-                raise ValueError("Missing prompt mask")
-            if (file_sha256(image.image_path) != image_digest
-                    or file_sha256(mask_path) != mask_digest):
-                raise ValueError("Frozen prompt checksum mismatch")
-            if validate_direct_metadata and "direct_prompt" in row:
-                validate_direct_prompt(row["direct_prompt"], image.image_path)
-        prompts[video] = dict(row, resolved_mask=str(mask_path))
-    if not prompts and not allow_empty:
-        raise ValueError("No frozen automatic prompts supplied")
-    return prompts
-
-
-def get_fusion(arm, checkpoint, checkpoint_sha256, backbone_sha256,
-               train_manifest_sha256, device, input_mode="full",
-               initialization_mode="mask_reprompt", *, fgpi_checkpoint_sha256=None,
-               lean_source_revision=None, indexed_spatial_rope=False):
-    if input_mode not in EarlyFeatureMemoryFusion.INPUT_MODES:
-        raise ValueError("Invalid fusion input mode")
-    if arm != "fusion" and input_mode != "full":
-        raise ValueError("Input ablations require a separately trained fusion checkpoint")
-    if arm == "native":
-        if any(x is not None for x in (checkpoint, checkpoint_sha256, train_manifest_sha256)):
-            raise ValueError("Native arm must not receive a fusion checkpoint")
-        return None, None
-    if arm == "identity":
-        if any(x is not None for x in (checkpoint, checkpoint_sha256, train_manifest_sha256)):
-            raise ValueError("Identity arm must use a fresh zero-initialized module")
-        return EarlyFeatureMemoryFusion().to(device).eval(), None
-    if arm != "fusion" or checkpoint is None or checkpoint_sha256 is None or train_manifest_sha256 is None:
-        raise ValueError("Trained fusion requires checkpoint and provenance SHA256")
-    checkpoint = Path(checkpoint).resolve(strict=True)
-    if file_sha256(checkpoint) != require_digest(checkpoint_sha256):
-        raise ValueError("Trained fusion checkpoint file SHA256 mismatch")
-    require_digest(train_manifest_sha256)
-    payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    if not isinstance(payload, dict) or not isinstance(payload.get("config"), dict):
-        raise ValueError("Malformed memory-fusion checkpoint")
-    from training.lean_memory_fusion import (
-        TRAINING_PROTOCOL, TEACHER_TARGET_POLICIES, training_source_sha256,
-    )
-    from training import causal_memory_fusion
-    from training.split_guard import sha256 as training_sha256
-    source_capture_sha = training_sha256(
-        Path(__file__).resolve().parents[1] / "scripts/capture_lean_memory_train.py")
-    protocol = payload.get("training_protocol")
-    if protocol == TRAINING_PROTOCOL:
-        valid = (
-            fgpi_checkpoint_sha256 is None
-            and payload.get("teacher_target_policy") in TEACHER_TARGET_POLICIES
-            and payload.get("teacher_presence_mode") in ("gt_mask", "predicted")
-            and payload.get("capture_initialization_mode") in (
-                initialization_mode, "single_image_box")
-            and payload.get("training_source_sha256") == training_source_sha256()
-            and payload.get("capture_source_sha256") == source_capture_sha
-            and type(payload.get("capture_count")) is int
-            and payload["capture_count"] >= 1
-        )
-    elif protocol == causal_memory_fusion.TRAINING_PROTOCOL:
-        if (not indexed_spatial_rope
-                or fgpi_checkpoint_sha256 is None
-                or payload.get("fgpi_checkpoint_sha256") != fgpi_checkpoint_sha256
-                or lean_source_revision is None
-                or payload.get("lean_source_revision") != lean_source_revision):
-            raise ValueError("Causal fusion requires the training FGPI checkpoint and Lean "
-                             "revision with indexed spatial RoPE")
-        valid = (
-            payload.get("training_initialization_mode") == initialization_mode
-            and payload.get("objectness_source") == "fgpi"
-            and payload.get("decoder_correction") == causal_memory_fusion.DECODER_CORRECTION
-            and payload["config"].get("decoder_correction") is True
-            and payload.get("training_source_sha256")
-            == training_sha256(Path(causal_memory_fusion.__file__))
-            and payload.get("indexed_spatial_rope") is True
-            and type(payload.get("training_steps")) is int
-            and payload["training_steps"] > 0
-        )
-    else:
-        valid = False
-    if (not valid or payload.get("fusion_input_mode") != input_mode
-            or not isinstance(payload.get("split_file_sha256"), str)
-            or len(payload["split_file_sha256"]) != 64):
-        raise ValueError("Unverified memory-fusion training protocol or split receipt")
-    config = MemoryFeatureFusionConfig(**payload["config"])
-    if payload.get("objectness_conditioning") != "sigmoid_broadcast_v1":
-        raise ValueError("Trained checkpoint lacks continuous objectness conditioning")
-    fusion = EarlyFeatureMemoryFusion(config)
-    fusion.load_trained_state(
-        payload,
-        backbone_sha256=backbone_sha256,
-        train_manifest_sha256=train_manifest_sha256,
-    )
-    if fusion.is_identity_initialized():
-        raise ValueError("Trained-fusion arm has no learned memory residual")
-    return fusion.to(device).eval(), file_sha256(checkpoint)
 
 
 def summarize_resident_memory(state):
@@ -284,7 +141,7 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
     """Run causal one-shot propagation, recording masks but never reading GT."""
     from scripts.memory_token_io import synchronize_storage
     if automatic_tamp_anchors:
-        lean_prompt_anchor.validate_automatic_anchor_prompt(initialization_mode, prompt)
+        prompt_anchor_runtime.validate_automatic_anchor_prompt(initialization_mode, prompt)
     frame_to_position = {f.frame_index: i for i, f in enumerate(frames)}
     start = frame_to_position[prompt["frame_index"]]
     # The pinned author Lean runner assumes the single prompt occupies its
@@ -334,7 +191,7 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
                 beginning = time.perf_counter()
                 with ExitStack() as stack:
                     if automatic_tamp_anchors:
-                        stack.enter_context(lean_prompt_anchor.route_prompt_mask_anchor(
+                        stack.enter_context(prompt_anchor_runtime.route_prompt_mask_anchor(
                             predictor, state=state, prompt_frame=local_prompt,
                             prompt_mask=automatic_mask))
                     stack.enter_context(context)
@@ -374,7 +231,7 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
                         })
                 synchronize_storage(device)
                 duration = time.perf_counter() - beginning
-                anchor_status = (lean_prompt_anchor.anchor_status(predictor, state)
+                anchor_status = (prompt_anchor_runtime.anchor_status(predictor, state)
                                  if automatic_tamp_anchors else None)
                 resident = summarize_resident_memory(state)
             finally:
@@ -669,7 +526,7 @@ def run(args):
         "initialization_mode": initialization_mode,
         "automatic_tamp_anchors": automatic_tamp_anchors,
         "automatic_tamp_anchor_sha256": (
-            file_sha256(lean_prompt_anchor.__file__) if automatic_tamp_anchors else None),
+            file_sha256(prompt_anchor_runtime.__file__) if automatic_tamp_anchors else None),
         "fusion_preserve_native_no_object": preserve_native_no_object,
         # Keep fusion training provenance namespaced so independent scoring
         # cannot confuse it with capture/training receipts.

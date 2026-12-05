@@ -3,7 +3,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from adeseg.modules import FGPIConfig
+from modeling.modules import FGPIConfig
 
 
 def test_fgpi_configuration_is_immutable():

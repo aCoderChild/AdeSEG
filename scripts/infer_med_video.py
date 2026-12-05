@@ -14,13 +14,13 @@ import numpy as np
 from PIL import Image
 import torch
 
-from adeseg.device import resolve_device
-from adeseg.backbones.medsam2 import (
+from modeling.device import resolve_device
+from modeling.backbones.medsam2_adapter import (
     build_verified_medsam2_latest, MEDSAM2_LATEST_SHA256
 )
 from datasets.io import load_label_mask
 from datasets.video import stage_frames
-from adeseg.research.med_video_contract import load_med_video_contract
+from modeling.research.med_video_contract import load_med_video_contract
 
 def sha256(path):
     h = hashlib.sha256()
@@ -126,7 +126,6 @@ def main(argv=None):
         contract["checkpoint"], model_cfg=contract["model_config"],
         device=args.device, apply_postprocessing=False
     ).eval().requires_grad_(False)
-    predictor.fill_hole_area = 0
     args.output.mkdir(parents=True)
     results = {}
     for video_id, frames in sorted(videos.items()):

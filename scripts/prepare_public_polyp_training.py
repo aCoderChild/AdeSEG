@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from adeseg.inference.lean_prompt import file_sha256
+from modeling.prompts.replay import file_sha256
 from scripts.kvasir_memory_experiment import duplicate_components, image_signature
 
 

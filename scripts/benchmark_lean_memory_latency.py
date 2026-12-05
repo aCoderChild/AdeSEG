@@ -22,8 +22,8 @@ from types import SimpleNamespace
 
 import torch
 
-from adeseg.inference import lean_prompt_anchor
-from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
+from modeling.inference import prompt_anchor_runtime
+from modeling.inference.memory_fusion_runtime import route_memory_feature_fusion
 from datasets.video import load_manifest, stage_frames
 from scripts.run_author_baseline import build_author_predictor, source_identity
 from scripts.run_lean_memory_fusion_ablation import (
@@ -37,7 +37,7 @@ def profile_propagation(predictor, frames, prompt, fusion, arm, device,
                         *, initialization_mode="mask_reprompt",
                         automatic_tamp_anchors=False, input_mode="full", warmups=1, repeats=3):
     if automatic_tamp_anchors:
-        lean_prompt_anchor.validate_automatic_anchor_prompt(initialization_mode, prompt)
+        prompt_anchor_runtime.validate_automatic_anchor_prompt(initialization_mode, prompt)
     if device != "cuda" or not torch.cuda.is_available():
         raise RuntimeError("Controlled CUDA propagation benchmark requires a real GPU")
     if type(warmups) is not int or warmups < 1 or type(repeats) is not int or repeats < 2:
@@ -72,7 +72,7 @@ def profile_propagation(predictor, frames, prompt, fusion, arm, device,
                             telemetry=None, input_mode=input_mode))
                     with ExitStack() as stack:
                         if automatic_tamp_anchors:
-                            stack.enter_context(lean_prompt_anchor.route_prompt_mask_anchor(
+                            stack.enter_context(prompt_anchor_runtime.route_prompt_mask_anchor(
                                 predictor, state=state, prompt_frame=0, prompt_mask=automatic_mask))
                         stack.enter_context(scope)
                         torch.cuda.synchronize()
@@ -183,7 +183,7 @@ def benchmark(args):
         "initialization_mode": args.initialization_mode,
         "automatic_tamp_anchors": automatic_tamp_anchors,
         "automatic_tamp_anchor_sha256": (
-            file_sha256(lean_prompt_anchor.__file__) if automatic_tamp_anchors else None),
+            file_sha256(prompt_anchor_runtime.__file__) if automatic_tamp_anchors else None),
         "video_id": name, "adeseg_head": head,
         "lean_source_revision": revision,
         "backbone_sha256": args.checkpoint_sha256,

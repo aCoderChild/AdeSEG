@@ -12,7 +12,7 @@ For local verification while hosted CI is unavailable:
 
 ```bash
 python -m pip install -r requirements.txt
-python -m compileall -q adeseg datasets evaluation modeling scripts training tests
+python -m compileall -q datasets modeling scripts tests
 python -m pytest -q tests
 ```
 

@@ -2,7 +2,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from modeling.training_foreground_preservation_v1 import expand_logits, positive_preservation_penalty
+from modeling.losses.foreground_preservation import expand_logits, positive_preservation_penalty
 
 
 def test_expansion_matches_dense_max_and_preserves_suppression():

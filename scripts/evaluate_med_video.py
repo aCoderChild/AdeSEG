@@ -16,10 +16,10 @@ from PIL import Image
 
 from datasets.video import load_manifest
 from datasets.io import load_label_mask
-from evaluation.segmentation import calculate_scores
-from evaluation.temporal_consistency import adjacent_mask_metrics, undefined_temporal_metrics
+from modeling.evaluation.segmentation_metrics import calculate_scores
+from modeling.evaluation.temporal_consistency import adjacent_mask_metrics, undefined_temporal_metrics
 from scripts.infer_med_video import sha256
-from adeseg.research.med_video_contract import (
+from modeling.research.med_video_contract import (
     load_med_video_contract, verify_med_run_receipt,
 )
 

@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from adeseg.device import resolve_device
+from modeling.device import resolve_device
 
 
 def test_cpu_device_is_always_valid():

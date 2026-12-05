@@ -1,6 +1,7 @@
 # FGPI + TTMR handoff for YOLO failures
 
-Updated 2026-11-26. The November 25 notes describe the earlier experiment.
+Historical handoff updated 2026-11-26. The [December pipeline](ARCHITECTURE_PIPELINE.md)
+documents the current run configuration.
 
 ## Current review state for continuation
 
@@ -41,13 +42,13 @@ the acquisition score. It does not condition FGPI points or the decoder path.
 
 | Stage | Attached modules and entry points | Role |
 | --- | --- | --- |
-| Early evidence | `adeseg/modules/fgpi/acquisition.py`, `adeseg/modules/fgpi/__init__.py` | Predict objectness and dense foreground support, then select box-free positive/negative points. |
+| Early evidence | `modeling/modules/fgpi/acquisition_head.py`, `modeling/modules/fgpi/__init__.py` | Predict objectness and dense foreground support, then select box-free positive/negative points. |
 | Candidate decoding | `scripts/export_lean_fgpi_prompts.py`, native SAM 2 decoder | Decode one point-prompted candidate mask and compute the continuous acquisition score. |
 | Optional detector evidence | YOLO records consumed by `score_acquisition()` | Use only the first successful box as evidence on its source frame, in both live and replay modes. |
 | Prompt handoff | `scripts/export_lean_fgpi_prompts.py`, Lean-SAM2 `direct_prompt` path | Encode the admitted mask and points into the initial conditioning memory. |
 | Propagation | native Lean-SAM2 encoder/decoder and `TARR` routing | Propagate the initialized object causally across frames. |
 | Memory management | Native `TAMP`, `TCIM`, and insurance path in `external/Lean-SAM2/sam2/modeling/sam2_base.py` | Prune, condense, and retain temporal context after acquisition. |
-| TAMP anchor initialization | `adeseg/inference/lean_prompt_anchor.py` | Use the frozen FGPI mask to seed native TAMP anchors. |
+| TAMP anchor initialization | `modeling/inference/prompt_anchor_runtime.py` | Use the frozen FGPI mask to seed native TAMP anchors. |
 | Evaluation | `scripts/evaluate_fgpi_tamp_video.py` | Measure acquisition, propagation, and false alarms in one run. Earlier comparisons are recorded in the Drive receipts. |
 
 ### Implemented repair boundary
@@ -334,7 +335,7 @@ on AdeSEG/PolypGen. The box-free FGPI extension requires its own ablation.
 
 - `docs/methodology/FGPI.md` documents box-free prompt acquisition.
 - `scripts/evaluate_fgpi_tamp_video.py` runs acquisition, propagation, and scoring.
-- `adeseg/modules/fgpi/acquisition.py` defines the FGPI head, point selection,
+- `modeling/modules/fgpi/acquisition_head.py` defines the FGPI head, point selection,
   and admission score.
-- `adeseg/inference/lean_prompt_anchor.py` seeds TAMP anchors from the frozen mask.
+- `modeling/inference/prompt_anchor_runtime.py` seeds TAMP anchors from the frozen mask.
 - `docs/methodology/TAMP.md` documents the integrated memory path.

@@ -25,78 +25,55 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from adeseg.device import resolve_device
+from modeling.backbones.lean_sam2_adapter import (
+    LEAN_AUTHOR_REVISION,
+    LEAN_MODEL_CONFIG,
+    build_lean_sam2_predictor,
+    verify_lean_sam2_repository,
+)
+from modeling.device import resolve_device
 from datasets.io import load_label_mask
 from datasets.video import load_manifest, stage_frames
-from evaluation.davis2017.metrics import db_eval_boundary
-from evaluation.segmentation import calculate_scores
+from modeling.evaluation.davis2017.metrics import db_eval_boundary
+from modeling.evaluation.segmentation_metrics import calculate_scores
 from scripts.memory_token_io import (
     digest,
     prompt_index,
     synchronize_storage,
     validate_output,
 )
-from training.tracking import finalize_tracking, log_results_artifact, start_wandb
+from modeling.training.wandb_tracking import finalize_tracking, log_results_artifact, start_wandb
 
 REPOSITORIES = {
     "sam2": ("external/sam2", "2b90b9f5ceec907a1c18123530e92e794ad901a4"),
     "sam2long": ("external/SAM2Long", "d70b50a7936fec55af201244ecde3d4433aff943"),
     "samurai": ("external/SAMURAI", "76ba195984892b0d1e3db5d9c9f90bb62175680a"),
-    "lean": ("external/Lean-SAM2", "8d1cf2618519d291905d22fe859b8302476d7f50"),
+    "lean": ("external/Lean-SAM2", LEAN_AUTHOR_REVISION),
 }
-MODEL_CONFIG = "configs/sam2.1/sam2.1_hiera_b+.yaml"
+MODEL_CONFIG = LEAN_MODEL_CONFIG
+HIERA_BPLUS_SHA256 = "a2345aede8715ab1d5d31b4a509fb160c5a4af1970f199d9054ccfb746c004c5"
 for variant in ("sam2_zero", "sam2_region", "sam2_shuffled"):
     REPOSITORIES[variant] = REPOSITORIES["sam2"]
 
 
 def build_author_predictor(args, repo):
     """Fresh author model prevents cross-sequence Kalman/cache state leakage."""
+    if args.method == "lean":
+        return build_lean_sam2_predictor(args, repository=repo)
     device = resolve_device(args.device)
     torch.manual_seed(20261021)
-    if args.method == "lean":
-        sys.path.insert(0, str(repo / "tools"))
-        from lvos.runner import parse_args, resolve_mode_config
-        from lvos_inference import build_predictor_official_aligned
+    from sam2.build_sam import build_sam2_video_predictor
 
-        runtime = parse_args(
-            [
-                "--config",
-                str(repo / "sam2" / MODEL_CONFIG),
-                "--checkpoint",
-                str(args.checkpoint),
-                "--config_file",
-                str(repo / "configs/runtime/lvos.yaml"),
-                "--config_file",
-                str(repo / "configs/lean_sam2/lean_sam2.yaml"),
-                "--bypass_ckpt",
-                str(repo / "checkpoints/bypass_bottleneck_base.pth"),
-                "--device",
-                device,
-                "--force_fp32",
-            ]
-        )
-        model, _, bypass = build_predictor_official_aligned(
-            runtime,
-            resolve_mode_config(runtime),
-            per_obj_png_file=False,
-            apply_postprocessing=False,
-            require_full_lean=True,
-        )
-        if not bypass:
-            raise RuntimeError("Lean bypass was not loaded")
-    else:
-        from sam2.build_sam import build_sam2_video_predictor
-
-        config = getattr(args, 'model_config', None) or (
-            "configs/samurai/sam2.1_hiera_b+.yaml"
-            if args.method == "samurai"
-            else MODEL_CONFIG
-        )
-        model = build_sam2_video_predictor(
-            config, str(args.checkpoint), device=device, apply_postprocessing=False
-        )
-        if args.method == "samurai" and not model.samurai_mode:
-            raise RuntimeError("SAMURAI mode is disabled")
+    config = getattr(args, "model_config", None) or (
+        "configs/samurai/sam2.1_hiera_b+.yaml"
+        if args.method == "samurai"
+        else MODEL_CONFIG
+    )
+    model = build_sam2_video_predictor(
+        config, str(args.checkpoint), device=device, apply_postprocessing=False
+    )
+    if args.method == "samurai" and not model.samurai_mode:
+        raise RuntimeError("SAMURAI mode is disabled")
     model.eval().requires_grad_(False)
     if any(m.training for m in model.modules()):
         raise RuntimeError("Author module left in training mode")
@@ -106,6 +83,8 @@ def build_author_predictor(args, repo):
 def source_identity(method, checkout=None):
     relative, revision = REPOSITORIES[method]
     repo = ROOT / relative if checkout is None else Path(checkout).resolve(strict=True)
+    if method == "lean":
+        return verify_lean_sam2_repository(repo), revision
     actual = subprocess.check_output(
         ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -195,7 +174,7 @@ def rollout(
     capture_logits=False,
 ):
     rows = []
-    from modeling.region_bias import NativeRegionBias
+    from modeling.research.region_bias import NativeRegionBias
 
     modes = {
         "sam2_zero": "zero",
@@ -313,7 +292,7 @@ def replay_difference(folder, frames):
 
 def write_results(output, results, scope):
     """Sequence-first summary; raw frame scores remain the source of truth."""
-    from evaluation.statistics import sequence_bootstrap_interval
+    from modeling.evaluation.statistical_tests import sequence_bootstrap_interval
 
     lines = [
         "# Author baseline results",
@@ -355,6 +334,17 @@ def write_results(output, results, scope):
 
 
 def signature(args, repo, revision):
+    integration_sources = [
+        "modeling/research/region_bias.py",
+        "modeling/research/region_tokens.py",
+        "scripts/memory_token_io.py",
+        "modeling/training/wandb_tracking.py",
+    ]
+    if args.method == "lean":
+        integration_sources.extend([
+            "modeling/backbones/_external_sam2.py",
+            "modeling/backbones/lean_sam2_adapter.py",
+        ])
     return {
         "method": args.method,
         "author_revision": revision,
@@ -372,13 +362,7 @@ def signature(args, repo, revision):
         "author_repository": str(repo.relative_to(ROOT)),
         "fresh_model_per_rollout": True,
         "integration_sha256": {
-            name: digest(ROOT / name)
-            for name in [
-                "modeling/region_bias.py",
-                "modeling/region_tokens.py",
-                "scripts/memory_token_io.py",
-                "training/tracking.py",
-            ]
+            name: digest(ROOT / name) for name in integration_sources
         },
     }
 
@@ -430,8 +414,7 @@ def main():
             or reference["signature"] != {**identity, "method": "sam2"}
         ):
             raise ValueError("Zero-bias/native reference identity or delivery mismatch")
-    benchmark = json.loads((ROOT / "experiments/reference_baselines/checkpoint.json").read_text())
-    if identity["checkpoint_sha256"] != benchmark["sam2_hiera_bplus_sha256"]:
+    if identity["checkpoint_sha256"] != HIERA_BPLUS_SHA256:
         raise ValueError("Unregistered B+ checkpoint")
     if not args.smoke:
         if args.validation_dir is None:
@@ -484,7 +467,8 @@ def main():
     try:
         if "sam2" in sys.modules:
             raise RuntimeError("Run one author repository per clean process")
-        sys.path.insert(0, str(repo / "sam2" if args.method == "samurai" else repo))
+        if args.method != "lean":
+            sys.path.insert(0, str(repo / "sam2" if args.method == "samurai" else repo))
         torch.set_num_threads(2)
         videos = {
             **load_manifest(args.manifest, "dev"),

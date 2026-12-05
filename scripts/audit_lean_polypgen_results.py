@@ -11,7 +11,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from datasets.io import load_label_mask  # noqa: E402
-from evaluation.statistics import sequence_bootstrap_interval  # noqa: E402
+from modeling.evaluation.statistical_tests import sequence_bootstrap_interval  # noqa: E402
 from scripts.memory_token_io import digest  # noqa: E402
 from scripts.run_lean_polypgen_full import SEQUENCES, read  # noqa: E402
 

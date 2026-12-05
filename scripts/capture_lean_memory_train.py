@@ -20,15 +20,15 @@ from PIL import Image
 import torch
 import torch.nn.functional as F
 
-from adeseg.device import resolve_device
+from modeling.device import resolve_device
 from datasets.io import load_label_mask
 from datasets.video import load_manifest, stage_frames
-from modeling.lean_memory_feature_fusion import MemoryFeatureFusionConfig
+from modeling.memory.memory_feature_fusion import MemoryFeatureFusionConfig
 from scripts.run_lean_memory_fusion_ablation import (
     load_frozen_prompts, file_sha256, require_digest,
     initialize_frozen_lean_prompt,
 )
-from training.split_guard import (
+from modeling.training.split_guard import (
     contains_forbidden_source, reject_forbidden_video_sources, sha256, validate_train_sources,
 )
 

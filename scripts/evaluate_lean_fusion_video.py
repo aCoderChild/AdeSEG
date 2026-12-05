@@ -6,7 +6,7 @@ Scoring is a separate command and requires an annotation-bearing manifest.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager, ExitStack, nullcontext
+from contextlib import contextmanager, ExitStack
 from itertools import chain, repeat
 import json
 import platform
@@ -19,26 +19,26 @@ from PIL import Image
 import torch
 import torch.nn.functional as F
 
-from adeseg.device import resolve_device
-from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
-from adeseg.inference import lean_prompt_anchor
-from adeseg.inference import fgpi_recovery
-from adeseg.modules.fgpi import acquisition
+from modeling.device import resolve_device
+from modeling.inference.fgpi_recovery import FGPIRecovery, RecoveryPolicy
+from modeling.inference.lean_fusion_checkpoint import get_fusion
+from modeling.inference.memory_fusion_runtime import route_memory_feature_fusion
+from modeling.inference import prompt_anchor_runtime
 from datasets.video import load_manifest, stage_frames
-from adeseg.memory import lean_indexed_spatial_rope_mps
-from adeseg.lean_memory_feature_fusion import (
+from modeling.memory import spatial_rope_mps
+from modeling.memory.memory_feature_fusion import (
     implementation_sha256 as fusion_implementation_sha256,
 )
-from scripts.run_lean_memory_fusion_ablation import (
+from modeling.prompts.manifest import load_frozen_prompts
+from modeling.prompts.replay import (
     file_sha256,
-    get_fusion,
     initialize_frozen_lean_prompt,
     load_frozen_prompt_mask,
-    load_frozen_prompts,
 )
 
 
-RUN_FORMAT = "adeseg_lean_video_v1"
+RUN_FORMAT = "adeseg_lean_video_v2"
+LEGACY_LEAN_RUN_FORMAT = "adeseg_lean_video_v1"
 SCORE_FORMAT = "adeseg_lean_video_scores_v1"
 
 # Saved native-only inference receipts predate the standalone runner.
@@ -158,36 +158,80 @@ def _use_dense_propagation_encoder(predictor):
         delattr(predictor, name)
 
 
+@contextmanager
+def _gate_memory_area_jumps(predictor, *, skip_empty, max_ratio=None):
+    """Apply the enabled memory-write checks to propagated masks."""
+    name = "_encode_memory_in_output"
+    if name in vars(predictor):
+        raise RuntimeError("A pre-memory writer is already installed")
+    native = predictor._encode_memory_in_output
+    skipped = []
+    previous_area = None
+
+    def encode(features, sizes, points, run_encoder, mask, object_logits, output):
+        nonlocal previous_area
+        if run_encoder and points is None:
+            area = float((mask > 0).float().mean().item())
+            jump = (area > 0 and max_ratio is not None and previous_area is not None
+                    and area < previous_area
+                    and area < max_ratio * previous_area)
+            if (skip_empty and area == 0) or jump:
+                run_encoder = False
+                skipped.append({
+                    "reason": "area_drop" if jump else "empty_mask",
+                    "area": area,
+                    "previous_area": previous_area,
+                })
+            # Keep the last accepted non-empty write as the reference. A
+            # rejected abrupt drop must not lower the baseline for the next
+            # frame and allow a cascade of corrupted memory writes.
+            if area > 0 and run_encoder:
+                previous_area = area
+        return native(features, sizes, points, run_encoder, mask, object_logits, output)
+
+    setattr(predictor, name, encode)
+    try:
+        yield skipped
+    finally:
+        delattr(predictor, name)
+
+
 def infer_sequence(predictor, frames, prompt, folder, fusion, *,
                    memory_context_factory=None, preserve_source_timeline=False,
                    initialization_mode="mask_reprompt", unsuppressed_memory_masks=False,
                    raw_memory_encoding_only=False,
                    indexed_spatial_rope=False,
                    dense_propagation_encoder=False,
-                   viewport=None, recovery=None, fgpi_memory_head=None):
-    """Write the propagated Lean-SAM2 masks."""
+                   gate_empty_memory_writes=False,
+                   gate_memory_area_jumps=False,
+                   fgpi_recovery=None,
+                   viewport=None):
+    """Apply one frozen prompt and write masks from a single forward trajectory."""
     if raw_memory_encoding_only and unsuppressed_memory_masks:
         raise ValueError("Choose one raw decoder mask mode")
+    if fgpi_recovery is not None and (
+            raw_memory_encoding_only or unsuppressed_memory_masks
+            or gate_empty_memory_writes or gate_memory_area_jumps or viewport is not None):
+        raise ValueError("FGPI recovery requires native decoder and memory-write settings")
     if memory_context_factory is None and fusion is not None:
         memory_context_factory = route_memory_feature_fusion
-    if getattr(fusion, "decoder", None) is not None and (
-            fgpi_memory_head is None or not indexed_spatial_rope):
-        raise ValueError("Decoder correction requires FGPI and indexed spatial RoPE")
     automatic_tamp_anchors = initialization_mode == "direct_prompt"
     if automatic_tamp_anchors:
-        lean_prompt_anchor.validate_automatic_anchor_prompt(initialization_mode, prompt)
+        prompt_anchor_runtime.validate_automatic_anchor_prompt(initialization_mode, prompt)
     frame_positions = {frame.frame_index: i for i, frame in enumerate(frames)}
     start = frame_positions[prompt["frame_index"]]
+    available_source = prompt.get("available_frame_index", prompt["frame_index"])
+    if (type(available_source) is not int or available_source not in frame_positions
+            or available_source < prompt["frame_index"]):
+        raise ValueError("Frozen prompt availability is outside the source timeline")
     staged_frames = frames if preserve_source_timeline else frames[start:]
     local_prompt = start if preserve_source_timeline else 0
     source_prompt = frames[start].frame_index
-    expected_source_frames = [frame.frame_index for frame in frames[start + 1:]]
+    expected_index = local_prompt
     (folder / "native").mkdir(parents=True, exist_ok=False)
     rows = []
     initialization_prediction = None
     rotary_reads = []
-    mask_recovery = None
-    fgpi_writes = None
     with tempfile.TemporaryDirectory(prefix="adeseg_lean_video_") as temp_dir:
         initialization_prompt = prompt
         frame_dir = Path(temp_dir)
@@ -230,85 +274,83 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, *,
                         _use_dense_propagation_encoder(predictor))
                 if automatic_tamp_anchors:
                     automatic_mask = load_frozen_prompt_mask(initialization_prompt, state)
-                    stack.enter_context(lean_prompt_anchor.route_prompt_mask_anchor(
+                    stack.enter_context(prompt_anchor_runtime.route_prompt_mask_anchor(
                         predictor, state=state, prompt_frame=local_prompt,
                         prompt_mask=automatic_mask))
                 if unsuppressed_memory_masks or raw_memory_encoding_only:
                     stack.enter_context(_use_unsuppressed_decoder_masks(
                         predictor, encoding_only=raw_memory_encoding_only))
                 if indexed_spatial_rope:
-                    stack.enter_context(lean_indexed_spatial_rope_mps.indexed_spatial_rope_mps(
+                    stack.enter_context(spatial_rope_mps.indexed_spatial_rope_mps(
                         predictor, rotary_reads))
-                if recovery is not None:
-                    mask_recovery = fgpi_recovery.FGPIRecovery(
-                        predictor, *recovery, viewport=viewport)
-                memory_context = (nullcontext() if memory_context_factory is None
-                                  else memory_context_factory(predictor, fusion))
-                with memory_context as condition_adapter:
-                    if mask_recovery is not None:
-                        stack.enter_context(mask_recovery.before_memory_write(state, staged_frames))
-                    if fgpi_memory_head is not None:
-                        fgpi_writes = stack.enter_context(
-                            fgpi_recovery.route_fgpi_memory(
-                                predictor, state, fgpi_memory_head,
-                                condition_adapter=condition_adapter,
-                                decoder=None if fusion is None else fusion.decoder))
-                    for index, object_ids, logits in predictor.propagate_in_video(
-                            state, start_frame_idx=local_prompt, reverse=False):
-                        if (type(index) is not int or not 0 <= index < len(staged_frames)
-                                or list(object_ids) != [1]):
-                            raise RuntimeError("Unexpected Lean object ID or mask geometry")
-                        hw = (int(state["video_height"]), int(state["video_width"]))
-                        if (tuple(logits.shape) != (1, 1, *hw)
-                                or not bool(torch.isfinite(logits).all().item())):
-                            raise RuntimeError("Invalid native Lean output logits")
-                        source_frame = staged_frames[index]
-                        source_index = source_frame.frame_index
-                        expected_index = local_prompt + len(rows) + (initialization_prediction is not None)
-                        if index != expected_index:
-                            raise RuntimeError("Missing, duplicate, or reordered video frame")
-                        array = logits[0, 0].detach().float().cpu().numpy()
-                        if not np.isfinite(array).all():
-                            raise FloatingPointError("Nonfinite native output")
-                        path = folder / "native" / f"{source_index:06d}.png"
-                        mask = (array > 0).astype(np.uint8) * 255
-                        if viewport is not None:
-                            full_mask = np.zeros((full_height, full_width), dtype=np.uint8)
-                            full_mask[y0:y1, x0:x1] = mask
-                            mask = full_mask
-                        with path.open("xb") as stream:
-                            Image.fromarray(mask).save(stream, format="PNG")
-                        row = {
-                            "frame_index": source_index,
-                            "image_sha256": file_sha256(source_frame.image_path),
-                            "native_file": path.name,
-                            "native_sha256": file_sha256(path),
-                            # Keep the first-collapse signal in the receipt so a
-                            # failed trajectory can be diagnosed without replay.
-                            "logit_min": float(array.min()),
-                            "logit_max": float(array.max()),
-                            "logit_mean": float(array.mean()),
-                            "predicted_present": bool(mask.any()),
-                            "predicted_pixels": int((mask > 0).sum()),
-                        }
-                        if index == local_prompt:
-                            initialization_prediction = row
-                        else:
-                            rows.append(row)
-            anchor_status = (lean_prompt_anchor.anchor_status(predictor, state)
+                if memory_context_factory is not None:
+                    stack.enter_context(memory_context_factory(predictor, fusion))
+                if fgpi_recovery is not None:
+                    stack.enter_context(fgpi_recovery.route(
+                        state, staged_frames, first_propagation=local_prompt + 1,
+                        available_source=available_source))
+                if gate_empty_memory_writes or gate_memory_area_jumps:
+                    skipped_writes = stack.enter_context(_gate_memory_area_jumps(
+                        predictor, skip_empty=gate_empty_memory_writes,
+                        max_ratio=0.5 if gate_memory_area_jumps else None))
+                for index, object_ids, logits in predictor.propagate_in_video(
+                        state, start_frame_idx=local_prompt, reverse=False):
+                    if (type(index) is not int or not 0 <= index < len(staged_frames)
+                            or list(object_ids) != [1]):
+                        raise RuntimeError("Unexpected Lean object ID or mask geometry")
+                    hw = (int(state["video_height"]), int(state["video_width"]))
+                    if tuple(logits.shape) != (1, 1, *hw):
+                        raise RuntimeError("Invalid native Lean output logits")
+                    source_frame = staged_frames[index]
+                    source_index = source_frame.frame_index
+                    if index != expected_index:
+                        raise RuntimeError("Missing, duplicate, or reordered video frame")
+                    expected_index += 1
+                    if fgpi_recovery is not None:
+                        logits = fgpi_recovery.output_logits(index, logits)
+                    array = logits[0, 0].detach().float().cpu().numpy()
+                    if not np.isfinite(array).all():
+                        raise FloatingPointError("Nonfinite native output")
+                    if source_index < available_source:
+                        continue
+                    path = folder / "native" / f"{source_index:06d}.png"
+                    mask = (array > 0).astype(np.uint8) * 255
+                    if viewport is not None:
+                        full_mask = np.zeros((full_height, full_width), dtype=np.uint8)
+                        full_mask[y0:y1, x0:x1] = mask
+                        mask = full_mask
+                    with path.open("xb") as stream:
+                        Image.fromarray(mask).save(stream, format="PNG")
+                    row = {
+                        "frame_index": source_index,
+                        "image_sha256": file_sha256(source_frame.image_path),
+                        "native_file": path.name,
+                        "native_sha256": file_sha256(path),
+                        # Keep the first-collapse signal in the receipt so a
+                        # failed trajectory can be diagnosed without replay.
+                        "logit_min": float(array.min()),
+                        "logit_max": float(array.max()),
+                        "logit_mean": float(array.mean()),
+                        "predicted_present": bool(mask.any()),
+                        "predicted_pixels": int((mask > 0).sum()),
+                    }
+                    if index == local_prompt:
+                        initialization_prediction = row
+                    else:
+                        rows.append(row)
+            anchor_status = (prompt_anchor_runtime.anchor_status(predictor, state)
                              if automatic_tamp_anchors else None)
         finally:
             predictor.reset_state(state)
-    if initialization_prediction is None or len(rows) != len(expected_source_frames):
+    if expected_index != len(staged_frames):
         raise RuntimeError("Incomplete initialization or propagation trajectory")
-    if indexed_spatial_rope and len(rotary_reads) != len(rows):
+    if indexed_spatial_rope and len(rotary_reads) != len(staged_frames) - local_prompt - 1:
         raise RuntimeError("Incomplete indexed spatial RoPE coverage")
-    if fgpi_writes is not None and fgpi_writes != list(range(local_prompt + 1, len(staged_frames))):
-        raise RuntimeError("FGPI memory writes did not cover the propagation trajectory")
     return {
         "status": "completed",
         "total_source_frames": len(frames),
         "prompt_frame_index": source_prompt,
+        "available_frame_index": available_source,
         "prompt_mask_sha256": prompt["mask_sha256"],
         "prompt_image_sha256": prompt["image_sha256"],
         "prompt_origin": prompt["prompt_origin"],
@@ -318,10 +360,11 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, *,
         **({"viewport_xyxy": list(viewport)} if viewport is not None else {}),
         **({"dense_propagation_encoder_calls": len(dense_encoder_calls)}
            if dense_propagation_encoder else {}),
+        **({"skipped_memory_writes": skipped_writes}
+           if gate_empty_memory_writes or gate_memory_area_jumps else {}),
+        **({"fgpi_recovery_events": fgpi_recovery.events} if fgpi_recovery is not None else {}),
         **({"automatic_tamp_anchor_status": anchor_status} if automatic_tamp_anchors else {}),
         **({"indexed_spatial_rope_reads": rotary_reads} if indexed_spatial_rope else {}),
-        **({"fgpi_recovery_events": mask_recovery.events} if mask_recovery is not None else {}),
-        **({"fgpi_memory_writes": len(fgpi_writes)} if fgpi_writes is not None else {}),
     }
 
 
@@ -358,11 +401,14 @@ def run_inference(*, image_manifest, split, prompt_manifest, backbone,
                   raw_memory_encoding_only=False,
                   indexed_spatial_rope=False,
                   dense_propagation_encoder=False,
+                  gate_empty_memory_writes=False,
+                  gate_memory_area_jumps=False,
+                  fgpi_recovery_mode="off", fgpi_recovery_checkpoint=None,
+                  fgpi_recovery_variable_points=False,
                   sequence_viewports=None,
                   allow_missing_prompts=False,
-                  fgpi_recovery_checkpoint=None,
-                  fgpi_memory_checkpoint=None, lean_checkout=None,
-                  _allow_non_drive_output_for_tests=False,
+                  lean_checkout=None,
+                  allow_temporary_output=False,
                   _predictor_factory=None, _fusion_context_factory=None):
     """Inference stage; never accepts or opens target labels."""
     image_manifest = Path(image_manifest).resolve(strict=True)
@@ -375,7 +421,7 @@ def run_inference(*, image_manifest, split, prompt_manifest, backbone,
     else:
         fusion_checkpoint = Path(fusion_checkpoint).resolve(strict=True)
     output = Path(output).expanduser().resolve()
-    if not _allow_non_drive_output_for_tests:
+    if not allow_temporary_output:
         output = _require_drive_output(output)
     elif output.exists() or output.is_symlink():
         raise FileExistsError(output)
@@ -383,12 +429,13 @@ def run_inference(*, image_manifest, split, prompt_manifest, backbone,
         raise ValueError("Only DEV/TEST evaluation is permitted")
     if raw_memory_encoding_only and unsuppressed_memory_masks:
         raise ValueError("Choose one raw decoder mask mode")
-    if fgpi_memory_checkpoint is not None and (
-            fgpi_recovery_checkpoint is not None
-            or unsuppressed_memory_masks or raw_memory_encoding_only):
-        raise ValueError("FGPI memory cannot be combined with recovery or raw decoder modes")
     if sum((oracle_prompts, direct_prompts, automatic_mask_reprompt)) > 1:
         raise ValueError("Choose one prompt mode")
+    if (fgpi_recovery_mode not in ("off", "frame_only", "memory", "blend")
+            or (fgpi_recovery_mode == "off") != (fgpi_recovery_checkpoint is None)):
+        raise ValueError("Choose a valid FGPI recovery mode and its checkpoint together")
+    if oracle_prompts and fgpi_recovery_checkpoint is not None:
+        raise ValueError("FGPI recovery requires automatic initialization")
     preserve_source_timeline = oracle_prompts or direct_prompts or automatic_mask_reprompt
     backbone_sha256 = _digest(backbone_sha256, "backbone")
     if file_sha256(backbone) != backbone_sha256:
@@ -416,43 +463,39 @@ def run_inference(*, image_manifest, split, prompt_manifest, backbone,
         raise ValueError("Viewports require automatic mask replay for existing prompt sequences")
     if direct_prompts and any(
             "direct_prompt" not in p for p in prompts.values()):
-        raise ValueError("Direct prompt modes require frozen box-free FGPI metadata")
+        raise ValueError("Direct prompt modes require frozen box-free point metadata")
     device = resolve_device(device)
     if indexed_spatial_rope and device != "mps":
         raise ValueError("This indexed spatial RoPE replay requires an MPS device")
-    fgpi_memory_sha = (None if fgpi_memory_checkpoint is None else
-                       file_sha256(fgpi_memory_checkpoint))
     fusion, verified_fusion_sha = get_fusion(
         "native" if native_only else "fusion", fusion_checkpoint, fusion_sha256,
         backbone_sha256, fusion_train_manifest_sha256, device,
         initialization_mode=initialization_mode,
-        fgpi_checkpoint_sha256=fgpi_memory_sha, lean_source_revision=revision,
+        lean_source_revision=revision,
         indexed_spatial_rope=indexed_spatial_rope)
     if verified_fusion_sha != fusion_sha256:
         raise RuntimeError("Memory-fusion checkpoint identity changed")
-    recovery = recovery_metadata = None
-    fgpi_memory_head = None
-    if fgpi_memory_checkpoint is not None:
-        fgpi_memory_head, _, _ = acquisition.load_acquisition_checkpoint(
-            fgpi_memory_checkpoint, backbone_sha256=backbone_sha256,
-            lean_source_revision=revision, device=device)
-        if file_sha256(fgpi_memory_checkpoint) != fgpi_memory_sha:
-            raise RuntimeError("FGPI memory checkpoint changed during load")
     if fgpi_recovery_checkpoint is not None:
-        recovery_sha = file_sha256(fgpi_recovery_checkpoint)
-        head, gate, _ = acquisition.load_acquisition_checkpoint(
+        from dataclasses import asdict, replace
+        from modeling.modules.fgpi.acquisition_head import (
+            CandidateQualityGate, load_acquisition_checkpoint, validate_quality_initialization,
+        )
+
+        head, gate, provenance = load_acquisition_checkpoint(
             fgpi_recovery_checkpoint, backbone_sha256=backbone_sha256,
             lean_source_revision=revision, device=device)
-        if gate is None:
-            raise ValueError("Legacy FGPI recovery requires a calibrated prompt checkpoint")
-        recovery = (head, gate)
-        recovery_metadata = {
-            "mode": "before_spatial_memory_write",
-            "checkpoint_sha256": recovery_sha,
-            "implementation_sha256": file_sha256(Path(fgpi_recovery.__file__)),
-            "acquisition_sha256": file_sha256(Path(acquisition.__file__)),
-            "presence_threshold": gate.objectness,
-            "visible_field_area_limits": [gate.min_area, gate.max_area],
+        if not isinstance(gate, CandidateQualityGate):
+            raise ValueError("FGPI recovery requires a learned point checkpoint")
+        validate_quality_initialization(provenance, initialization_mode)
+        if fgpi_recovery_variable_points:
+            gate = replace(gate, variable_point_counts=True)
+        policy = RecoveryPolicy()
+        recovery_receipt = {
+            "mode": fgpi_recovery_mode,
+            "acquisition_checkpoint_sha256": file_sha256(fgpi_recovery_checkpoint),
+            "implementation_sha256": file_sha256(Path(__file__).resolve().parents[1]
+                                                 / "modeling/inference/fgpi_recovery.py"),
+            "policy": {**asdict(policy), "fgpi_gate": asdict(gate)},
         }
     output.mkdir(parents=True, exist_ok=False)
     sequences = {}
@@ -475,14 +518,23 @@ def run_inference(*, image_manifest, split, prompt_manifest, backbone,
                 raw_memory_encoding_only=raw_memory_encoding_only,
                 indexed_spatial_rope=indexed_spatial_rope,
                 dense_propagation_encoder=dense_propagation_encoder,
-                viewport=sequence_viewports.get(video_id), recovery=recovery,
-                fgpi_memory_head=fgpi_memory_head)
+                gate_empty_memory_writes=gate_empty_memory_writes,
+                gate_memory_area_jumps=gate_memory_area_jumps,
+                fgpi_recovery=(FGPIRecovery(predictor, head, gate, mode=fgpi_recovery_mode,
+                                            policy=policy)
+                               if fgpi_recovery_checkpoint is not None else None),
+                viewport=sequence_viewports.get(video_id))
             print(f"SAVED {split} {video_id} {sequences[video_id]['predicted_frame_count']}",
                   flush=True)
         finally:
             del predictor
             if device == "mps":
                 torch.mps.empty_cache()
+    if fgpi_recovery_mode == "blend":
+        recovery_receipt["blend_applied_count"] = sum(
+            event.get("blend_applied", False)
+            for sequence in sequences.values()
+            for event in sequence.get("fgpi_recovery_events", ()))
     record = {
         "format": RUN_FORMAT,
         "protocol": "one_frozen_mask_then_forward_propagation_v1",
@@ -507,42 +559,28 @@ def run_inference(*, image_manifest, split, prompt_manifest, backbone,
         "initialization_mode": initialization_mode,
         "automatic_tamp_anchor_source": (
             "frozen_automatic_mask" if direct_prompts else None),
-        "propagation_mask_source": ("unsuppressed_decoder" if unsuppressed_memory_masks
-                                    else "native_sam2"),
+        "propagation_mask_source": (
+            "causal_fgpi_recovery" if fgpi_recovery_checkpoint is not None
+            else "unsuppressed_decoder" if unsuppressed_memory_masks else "native_sam2"),
         "propagation_memory_mask_source": (
-            "unsuppressed_decoder" if unsuppressed_memory_masks or raw_memory_encoding_only
+            "causal_fgpi_recovery" if fgpi_recovery_mode in ("memory", "blend")
+            else "unsuppressed_decoder" if unsuppressed_memory_masks or raw_memory_encoding_only
             else "native_sam2"),
         "prediction_arms": ["native" if native_only else "fusion"],
         "mask_rule": "logits > 0",
+        "prompt_schedule": "initialization_only",
+        **({"fgpi_recovery": recovery_receipt} if fgpi_recovery_checkpoint is not None else {}),
         "propagation_image_encoder": "dense_hiera" if dense_propagation_encoder else "native_lean",
+        **({"gate_empty_memory_writes": True} if gate_empty_memory_writes else {}),
+        **({"gate_memory_area_jumps": 0.5} if gate_memory_area_jumps else {}),
         "labels_read_during_inference": False,
         "sequences": sequences,
     }
     if direct_prompts:
-        record["automatic_tamp_anchor_sha256"] = file_sha256(Path(lean_prompt_anchor.__file__))
-    if recovery_metadata is not None:
-        record["fgpi_recovery"] = recovery_metadata
-    if fgpi_memory_head is not None:
-        record["trajectory"] = ("single_lean_fgpi_foreground_memory_run" if native_only
-                                else "single_lean_fgpi_causal_fusion_run")
-        if native_only:
-            record["propagation_memory_mask_source"] = "fgpi_foreground_logits"
-        if not native_only:
-            record["fusion_mask_evidence_source"] = "fgpi_foreground_logits"
-            if fusion.decoder is not None:
-                record["propagation_prediction_source"] = "learned_fgpi_temporal_logits"
-                record["propagation_mask_source"] = "learned_fgpi_temporal_logits"
-                record["propagation_memory_mask_source"] = "learned_fgpi_temporal_logits"
-        record["fgpi_memory"] = {
-            "checkpoint_sha256": fgpi_memory_sha,
-            "implementation_sha256": file_sha256(Path(fgpi_recovery.__file__)),
-            "acquisition_sha256": file_sha256(Path(acquisition.__file__)),
-        }
-        if not native_only:
-            record["fgpi_memory"]["adapter_objectness_source"] = "fgpi"
+        record["automatic_tamp_anchor_sha256"] = file_sha256(Path(prompt_anchor_runtime.__file__))
     if indexed_spatial_rope:
         record["indexed_spatial_rope"] = {
-            "implementation_sha256": file_sha256(Path(lean_indexed_spatial_rope_mps.__file__)),
+            "implementation_sha256": file_sha256(Path(spatial_rope_mps.__file__)),
             "read_count": sum(len(seq.get("indexed_spatial_rope_reads", ()))
                               for seq in sequences.values()),
         }
@@ -552,21 +590,21 @@ def run_inference(*, image_manifest, split, prompt_manifest, backbone,
 
 def score_run(run_root, labeled_manifest, output, *, davis_indexed=False,
               include_unprompted=False,
-              _allow_non_drive_output_for_tests=False):
+              allow_temporary_output=False):
     """Scoring stage; only this command opens ground-truth masks."""
     run_root = Path(run_root).resolve(strict=True)
     labeled_manifest = Path(labeled_manifest).resolve(strict=True)
     output = Path(output).expanduser().resolve()
-    if not _allow_non_drive_output_for_tests:
+    if not allow_temporary_output:
         output = _require_drive_output(output)
     elif output.exists() or output.is_symlink():
         raise FileExistsError(output)
     receipt = _json(run_root / "receipt.json")
-    if (receipt.get("format") not in (RUN_FORMAT, LEGACY_NATIVE_RUN_FORMAT)
+    if (receipt.get("format") not in (RUN_FORMAT, LEGACY_LEAN_RUN_FORMAT, LEGACY_NATIVE_RUN_FORMAT)
             or receipt.get("labels_read_during_inference") is not False
             or receipt.get("mask_rule") != "logits > 0"):
         raise ValueError("Unsupported or label-contaminated inference receipt")
-    if receipt.get("prediction_arms") != ["native"]:
+    if receipt.get("prediction_arms") not in (["native"], ["fusion"]):
         raise ValueError("Unexpected prediction arms")
     videos = load_manifest(
         labeled_manifest, receipt["split"], require_contiguous=True,
@@ -574,7 +612,7 @@ def score_run(run_root, labeled_manifest, output, *, davis_indexed=False,
     if set(videos) != set(receipt.get("sequences", {})):
         raise ValueError("Labeled manifest video population differs from inference")
     from datasets.io import load_label_mask, load_semantic_mask
-    from evaluation.segmentation import calculate_scores
+    from modeling.evaluation.segmentation_metrics import calculate_scores
 
     per_sequence = {}
     frame_scores = []
@@ -585,6 +623,8 @@ def score_run(run_root, labeled_manifest, output, *, davis_indexed=False,
     for name, frames in sorted(videos.items()):
         timeline_start = len(frame_scores)
         sequence = receipt["sequences"][name]
+        available_index = None
+        initial = None
         if sequence["status"] == "no_initialization":
             if sequence.get("predictions"):
                 raise ValueError("Sequence without frozen prompt contains predictions")
@@ -602,19 +642,29 @@ def score_run(run_root, labeled_manifest, output, *, davis_indexed=False,
             if prompt_index not in prompt_ids:
                 raise ValueError(f"Prompt frame is absent from labeled manifest: {name}")
             prompt_pos = prompt_ids.index(prompt_index)
+            available_index = sequence.get("available_frame_index", prompt_index)
+            if (type(available_index) is not int or available_index not in prompt_ids
+                    or available_index < prompt_index):
+                raise ValueError(f"Prompt availability is absent or precedes the prompt: {name}")
             if file_sha256(frames[prompt_pos].image_path) != sequence.get("prompt_image_sha256"):
                 raise ValueError(f"Prompt image differs from inference source: {name}")
-            expected_frames = frames[prompt_pos + 1:]
+            causal_output = receipt["format"] == RUN_FORMAT
+            first_output = (max(prompt_pos + 1, prompt_ids.index(available_index))
+                            if causal_output else prompt_pos + 1)
+            expected_frames = frames[first_output:]
             rows = sequence.get("predictions")
             if (not isinstance(rows, list) or len(rows) != len(expected_frames)
                     or sequence.get("predicted_frame_count") != len(expected_frames)
                     or not all(isinstance(row, dict) for row in rows)):
                 raise ValueError(f"Prediction coverage mismatch: {name}")
+            initial = sequence.get("initialization_prediction")
+            if (initial is not None and (not isinstance(initial, dict)
+                    or (causal_output and prompt_index < available_index))):
+                raise ValueError(f"Invalid initialization prediction: {name}")
             if include_unprompted:
-                initial = sequence.get("initialization_prediction")
-                if initial is not None and not isinstance(initial, dict):
-                    raise ValueError(f"Invalid initialization prediction: {name}")
-                expected_frames, rows = frames, chain(repeat(None, prompt_pos), (initial,), rows)
+                expected_frames, rows = frames, chain(
+                    repeat(None, prompt_pos), (initial,),
+                    repeat(None, first_output - prompt_pos - 1), rows)
         present = []
         present_iou = []
         empty_alarms = 0
@@ -665,7 +715,14 @@ def score_run(run_root, labeled_manifest, output, *, davis_indexed=False,
                 "gt_present": gt_present,
             }
             if include_unprompted:
-                row_result["has_prediction"] = row is not None
+                hidden = available_index is not None and frame.frame_index < available_index
+                row_result["has_prediction"] = row is not None and not hidden
+                if hidden and row is not None and row is initial:
+                    anchor_scores = calculate_scores(prediction, target)
+                    row_result["anchor_dice"] = float(anchor_scores["dice"])
+                    row_result["anchor_iou"] = float(anchor_scores["iou"])
+                if hidden:
+                    prediction = np.zeros_like(target, dtype=bool)
             scores = calculate_scores(prediction, target)
             dice, iou = float(scores["dice"]), float(scores["iou"])
             foreground = bool(prediction.any())
@@ -747,9 +804,6 @@ def main(argv=None):
     infer.add_argument("--fusion-checkpoint", type=Path)
     infer.add_argument("--fusion-sha256")
     infer.add_argument("--fusion-train-manifest-sha256")
-    infer.add_argument("--fgpi-recovery-checkpoint", type=Path)
-    infer.add_argument("--fgpi-memory-checkpoint", type=Path,
-                       help="Use learned FGPI foreground logits for propagated memory writes")
     infer.add_argument("--lean-checkout", type=Path,
                        help="Use an alternate clean checkout of the pinned Lean revision")
     infer.add_argument("--split", choices=("dev", "test"), required=True)
@@ -758,7 +812,7 @@ def main(argv=None):
     prompting.add_argument("--oracle-prompts", action="store_true",
                        help="Use the frozen oracle-mask JSON and the original source timeline")
     prompting.add_argument("--direct-prompts", action="store_true",
-                       help="Replay frozen box-free FGPI points on the original source timeline")
+                       help="Replay frozen box-free points on the original source timeline")
     prompting.add_argument("--automatic-mask-reprompt", action="store_true",
                             help="Use the frozen detector-produced mask on the original source timeline")
     infer.add_argument("--allow-missing-prompts", action="store_true",
@@ -796,8 +850,6 @@ def main(argv=None):
             raw_memory_encoding_only=args.raw_memory_encoding_only,
             indexed_spatial_rope=args.indexed_spatial_rope,
             dense_propagation_encoder=args.dense_propagation_encoder,
-            fgpi_recovery_checkpoint=args.fgpi_recovery_checkpoint,
-            fgpi_memory_checkpoint=args.fgpi_memory_checkpoint,
             lean_checkout=args.lean_checkout)
         print(json.dumps({"output": str(args.output), "sequences": len(result["sequences"])}, indent=2))
     else:

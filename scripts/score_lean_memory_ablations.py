@@ -20,7 +20,7 @@ from PIL import Image
 
 from datasets.io import load_label_mask
 from datasets.video import load_manifest
-from evaluation.segmentation import calculate_scores
+from modeling.evaluation.segmentation_metrics import calculate_scores
 
 
 FORMAT = "adeseg_lean_memory_fusion_video_v3"

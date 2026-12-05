@@ -1,8 +1,8 @@
 """Metric contracts: empty masks, label vocabulary, temporal alignment."""
 import numpy as np
 import pytest
-from evaluation.segmentation import calculate_scores
-from evaluation.temporal_consistency import adjacent_mask_metrics, undefined_temporal_metrics
+from modeling.evaluation.segmentation_metrics import calculate_scores
+from modeling.evaluation.temporal_consistency import adjacent_mask_metrics, undefined_temporal_metrics
 
 def test_empty_binary_masks_are_perfect():
     x = np.zeros((4, 4), dtype=np.uint8)

@@ -1,7 +1,7 @@
 """Statistical comparisons must not silently drop unmatched sequences."""
 import math
 import pytest
-from evaluation.statistics import paired_wilcoxon
+from modeling.evaluation.statistical_tests import paired_wilcoxon
 
 def test_unmatched_sequence_sets_rejected():
     with pytest.raises(ValueError, match="sets differ"):

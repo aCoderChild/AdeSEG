@@ -10,13 +10,13 @@ import json
 import os
 from pathlib import Path
 
-from adeseg.research.protocol import digest
-from adeseg.research.med_video_contract import (
+from modeling.research.protocol import digest
+from modeling.research.med_video_contract import (
     EVAL_FIXED, MODEL_CONFIG, prompt_records, encode_prompt_records,
     load_med_video_contract,
 )
 from datasets.video import load_manifest
-from modeling.medsam2_latest import verify_medsam2_latest
+from modeling.backbones.medsam2_adapter import verify_medsam2_latest
 
 
 def prepare(manifest, checkpoint, output, *, split="dev", label_id=1, name="PolypGen"):

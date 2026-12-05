@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from scripts.export_lean_fgpi_prompts import PROTOCOL
+from scripts.export_lean_fgpi_prompts import HEATMAP_PROMPT_MODE, PROTOCOL
 from scripts.run_lean_memory_fusion_ablation import file_sha256
 
 
@@ -54,7 +54,7 @@ def verify_prompt_producer(prompts_file, *, image_manifest,
         raise ValueError("Malformed automatic prompt producer coverage receipt")
     completed = sum(row.get("status") == "completed" for row in per_video.values())
     mode = data.get("mode")
-    if mode != "box_free":
+    if mode not in ("box_free", HEATMAP_PROMPT_MODE):
         raise ValueError("Malformed automatic prompt producer coverage receipt")
     acquisition_digest = data.get("acquisition_checkpoint_sha256")
     acquisition = data.get("acquisition_provenance")
@@ -67,9 +67,11 @@ def verify_prompt_producer(prompts_file, *, image_manifest,
     if (expected_acquisition_checkpoint_sha256 is not None
             and acquisition_digest != expected_acquisition_checkpoint_sha256):
         raise ValueError("Acquisition checkpoint digest mismatch")
-    for key in ("detections_sha256", "detection_metadata_sha256",
-                "detector_checkpoint_sha256"):
-        value = data.get(key)
+    detector_digests = [data.get(key) for key in (
+        "detections_sha256", "detection_metadata_sha256", "detector_checkpoint_sha256")]
+    if any(value is not None for value in detector_digests) and None in detector_digests:
+        raise ValueError("Incomplete detector provenance")
+    for value in detector_digests:
         if value is not None and (not isinstance(value, str) or len(value) != 64
                                   or any(c not in "0123456789abcdef" for c in value)):
             raise ValueError("Malformed optional detector provenance")

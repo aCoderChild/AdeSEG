@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import torch
 
-from adeseg.device import resolve_device
+from modeling.device import resolve_device
 from datasets.video import load_manifest
 from scripts.run_author_baseline import build_author_predictor, source_identity
 from scripts.run_lean_memory_fusion_ablation import (

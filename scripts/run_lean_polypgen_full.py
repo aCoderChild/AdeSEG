@@ -10,7 +10,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from evaluation.statistics import sequence_bootstrap_interval  # noqa: E402
+from modeling.evaluation.statistical_tests import sequence_bootstrap_interval  # noqa: E402
 from scripts.memory_token_io import digest, validate_output  # noqa: E402
 from scripts.run_author_baseline import source_identity  # noqa: E402
 

@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from adeseg.memory.lean_memory_position_lookup import MemoryPositionLookup
+from modeling.memory.memory_position_lookup import MemoryPositionLookup
 
 
 def test_recovers_permuted_pruned_and_dense_positions_with_temporal_offsets():

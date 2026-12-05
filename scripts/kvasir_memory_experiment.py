@@ -18,12 +18,12 @@ from PIL import Image
 import torch
 import torch.nn.functional as F
 
-from adeseg.lean_memory_feature_fusion import (
+from modeling.memory.memory_feature_fusion import (
     EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig,
 )
 from scripts.capture_lean_memory_train import capture_still_image
 from scripts.run_lean_memory_fusion_ablation import file_sha256
-from training.lean_memory_fusion import (
+from modeling.training.memory_fusion_trainer import (
     read_capture, feasible_teacher_memory, train, training_source_sha256,
 )
 

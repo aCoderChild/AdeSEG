@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from adeseg.lean_memory_feature_fusion import EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig
+from modeling.memory.memory_feature_fusion import EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig
 from scripts.kvasir_memory_ungated_preservation import memory_reconstruction_loss, validate_existing
 
 

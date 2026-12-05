@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from modeling.positive_teacher_preservation_loss import positive_teacher_penalty
+from modeling.losses.foreground_preservation import positive_teacher_penalty
 
 
 def test_equal_prediction_and_empty_targets_have_zero_penalty():

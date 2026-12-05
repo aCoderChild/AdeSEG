@@ -1,5 +1,9 @@
 # Lean-SAM2 early-FPN memory enrichment: experiment preflight
 
+This protocol concerns the two-scale capture-based distillation experiment.
+For the December three-scale causal runs, see the
+[verified pipeline](../methodology/ARCHITECTURE_PIPELINE.md).
+
 **Scope:** research-stage PolypGen automatic video-polyp segmentation. This is
 **not** adenoid-specific clinical validation. This protocol does **not**
 modify native SAM2 image/memory encoders, decoder, TAMP, TCIM or TARR.
@@ -147,7 +151,7 @@ export CAPTURE_SHA=$(shasum -a 256 "$CAPTURE_MANIFEST" | awk '{print $1}')
 # 2. Train matched input-mode controls on identical captures.
 mkdir -p "$OUT/checkpoints"
 for MODE in full no_early early0_only early1_only no_mask; do
-  python -m training.lean_memory_fusion \
+  python -m modeling.training.memory_fusion_trainer \
     --manifest "$CAPTURE_MANIFEST" --split-file "$SPLIT_FILE" \
     --output "$OUT/checkpoints/$MODE.pt" \
     --backbone-sha256 "$BACKBONE_SHA" \
@@ -297,12 +301,12 @@ The original capture producer uses `$GROUP_MAP` covering TRAIN videos;
 `$GROUP_MAP_ALL` must cover **every** TRAIN/DEV/TEST video. Neither file
 is allowed to assign the same real patient to different declared groups.
 
-### 1. Same-backbone box-free FGPI prompt producer
+### 1. Same-backbone automatic prompt producer
 
 The acquisition stage uses the active Lean-SAM2 Hiera-B+ early features. It
-exports frozen automatic first-frame masks for downstream identical-memory
-comparisons. FGPI always selects points without a box and calls the native
-decoder with `box=None`.
+exports frozen automatic masks for downstream matched-memory comparisons.
+FGPI selects points independently of YOLO. Supplying detector records to
+the current exporter enables additional box-only and combined candidates.
 
 ```bash
 export DETECTOR=/path/to/polyp_yolo.pt
@@ -336,9 +340,9 @@ export TEST_PROMPTS="$OUT/lean_prompts_test/frozen_prompts.jsonl"
 **Important:** `--target-class 0` above is an **example only**. Use the
 actual detector class ID for polyps, verified from its training schema.
 The exporter verifies source-image geometry, native projected FPN levels,
-box-free point provenance, native initialization-logit geometry and a
-nonempty binary mask. Detector evidence, when supplied, is recorded only in
-the soft-admission receipt.
+prompt provenance, native initialization-logit geometry and a nonempty
+binary mask. Use matching frozen prompts and initialization modes throughout
+the memory ablation.
 
 For publication-oriented DEV runs, add
 `--require-verified-prompt-producer` to memory-fusion inference.

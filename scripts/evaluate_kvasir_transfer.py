@@ -17,10 +17,10 @@ import numpy as np
 from PIL import Image
 import torch
 
-from adeseg.device import SUPPORTED_DEVICES, resolve_device
+from modeling.device import SUPPORTED_DEVICES, resolve_device
 from datasets.io import load_label_mask
 from datasets.video import load_manifest
-from adeseg.lean_memory_feature_fusion import implementation_sha256
+from modeling.memory.memory_feature_fusion import implementation_sha256
 from scripts.kvasir_memory_experiment import write_json, image_signature
 from scripts.run_lean_memory_fusion_ablation import (
     FORMAT, file_sha256, get_fusion, infer_sequence,

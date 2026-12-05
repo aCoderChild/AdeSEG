@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from adeseg.inference.lean_prompt_anchor import route_prompt_mask_anchor
+from modeling.inference.prompt_anchor_runtime import route_prompt_mask_anchor
 
 
 class Predictor:

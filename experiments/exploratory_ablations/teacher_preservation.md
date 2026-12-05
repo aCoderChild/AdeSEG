@@ -7,4 +7,4 @@ segmentation features or ground-truth-dependent prompt selectors.
 
 The original experimental recipes and frozen source versions are preserved in
 [the full experiment backup](https://github.com/aCoderChild/AdeSEG/tree/backup/experiment-full-20261118).
-The current public API is `adeseg.losses.foreground_preservation`.
+The current public API is `modeling.losses.foreground_preservation`.

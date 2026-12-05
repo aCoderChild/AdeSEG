@@ -4,11 +4,10 @@ from dataclasses import asdict
 import pytest
 import torch
 
-from adeseg.lean_memory_feature_fusion import (
+from modeling.memory.memory_feature_fusion import (
     EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig, implementation_sha256,
 )
-from adeseg.inference.lean_memory_feature_fusion import route_memory_feature_fusion
-from adeseg.inference.fgpi_recovery import route_fgpi_memory
+from modeling.inference.memory_fusion_runtime import route_memory_feature_fusion
 
 
 CFG = MemoryFeatureFusionConfig(early_channels=(8, 8), memory_channels=4,
@@ -50,12 +49,17 @@ class FakePinnedLean:
 
 class CapturingFusion(EarlyFeatureMemoryFusion):
     def __init__(self):
-        super().__init__(CFG)
+        super().__init__(MemoryFeatureFusionConfig(
+            early_channels=(8, 8, 8), memory_channels=4, hidden_channels=8))
+        self.seen_features = None
+        self.seen_mask = None
         self.seen_objectness = None
 
     def forward(self, early, native_memory, predicted_mask_logits,
                 object_score_logits, *, input_mode="full"):
-        self.seen_objectness = object_score_logits.detach().clone()
+        self.seen_features = early
+        self.seen_mask = predicted_mask_logits
+        self.seen_objectness = object_score_logits
         return native_memory
 
 
@@ -231,12 +235,27 @@ def test_native_precision_and_continuous_presence_conditioning():
         assert out.dtype == dtype and out.shape == memory.shape
         assert not torch.equal(out, memory)
         absent = fusion(early, memory, mask, -score)
-        assert not torch.equal(absent, memory)
+        assert torch.equal(absent, memory)
         assert (out > absent).any()
         assert torch.isfinite(out).all()
         # Residual cannot exceed its stated per-entry amplitude bound.
         bound = 0.25 * float(memory.float().std(unbiased=False))
         assert float((out.detach().float() - memory.float()).abs().amax()) <= bound + 0.002
+
+
+def test_residual_is_spatially_limited_to_predicted_foreground():
+    fusion = EarlyFeatureMemoryFusion(CFG).eval()
+    make_trained(fusion)
+    early, memory, _, score = inputs()
+    strong_foreground = torch.full((1, 1, 8, 8), -12.0)
+    strong_foreground[:, :, :4, :4] = 12.0
+    out = fusion(early, memory, strong_foreground, score)
+    ungated = fusion(early, memory, strong_foreground, score, input_mode='no_mask')
+    background = torch.tensor([[False, True], [True, True]])
+    torch.testing.assert_close(out[..., 0, 0], ungated[..., 0, 0], atol=1e-5, rtol=0)
+    assert (out[..., 0, 0] - memory[..., 0, 0]).abs().max() > 0.01
+    assert (out - memory)[..., background].abs().max() < 1e-5
+    assert (ungated - memory)[..., background].abs().max() > 0.01
 
 
 def test_gradients_begin_at_zero_output_head():
@@ -330,57 +349,23 @@ def test_routing_learned_changes_memory_only_without_extra_tokens():
     assert '_encode_new_memory' not in vars(predictor)
 
 
-def test_fgpi_conditioning_preserves_native_memory_at_initialization():
-    class WriterPredictor(FakePinnedLean):
-        no_obj_embed_spatial = torch.ones(4)
-
-        def track_step(self, frame_idx, is_init_cond_frame, current_vision_feats,
-                       feat_sizes, pred_masks_high_res, object_score_logits):
-            return self._encode_memory_in_output(
-                current_vision_feats, feat_sizes, None, True,
-                pred_masks_high_res, object_score_logits, {})
-
-        def _encode_memory_in_output(self, features, sizes, points, run, mask, score, out):
-            self.native_inputs = mask, score
-            return self._encode_new_memory(features, sizes, mask, score)
-
-        def _encode_new_memory(self, current_vision_feats, feat_sizes,
-                               pred_masks_high_res, object_score_logits):
-            native, pos = super()._encode_new_memory(
-                current_vision_feats, feat_sizes, pred_masks_high_res, object_score_logits)
-            absence = (object_score_logits <= 0).reshape(-1, 1, 1, 1)
-            return native + absence * self.no_obj_embed_spatial.reshape(1, -1, 1, 1), pos
-
-    predictor = WriterPredictor()
+def test_routing_passes_all_configured_scales_and_native_logits():
+    predictor = FakePinnedLean()
     fusion = CapturingFusion().eval()
     levels, sizes, mask, score = fake_inputs()
-    score = -score.abs() - 1
-    foreground = torch.full_like(mask, 2.0)
-    fgpi_score = torch.tensor([-0.01])
+    score = -score
+    native, _ = predictor.track_step(1, False, levels, sizes, mask, score)
 
-    def head(_):
-        return {"foreground_logits": foreground, "objectness_logits": fgpi_score}
+    with route_memory_feature_fusion(predictor, fusion, identity_control=True) as callback:
+        assert callback is None
+        memory, _ = predictor.track_step(1, False, levels, sizes, mask, score)
 
-    head.in_channels = 32
-    backbone = {"backbone_fpn": [torch.zeros(1, c, 2, 2) for c in (32, 64, 256)]}
-    state = {"cached_features": {1: (None, backbone)}}
-    native, _ = predictor.track_step(0, False, levels, sizes, mask, score)
-    with route_memory_feature_fusion(predictor, fusion,
-                                     identity_control=True) as condition:
-        with route_fgpi_memory(predictor, state, head, condition_adapter=condition) as writes:
-            below, _ = predictor.track_step(1, False, levels, sizes, mask, score)
-            assert torch.equal(fusion.seen_objectness, fgpi_score)
-            fgpi_score = -fgpi_score
-            state["cached_features"] = {2: (None, backbone)}
-            above, _ = predictor.track_step(2, False, levels, sizes, mask, score)
-        assert writes == [1, 2]
-        assert torch.equal(predictor.native_inputs[0], mask)
-        assert torch.equal(predictor.native_inputs[1], score)
-        assert torch.equal(fusion.seen_objectness, fgpi_score)
-        predictor.track_step(3, False, levels, sizes, mask, score)
-        assert torch.equal(fusion.seen_objectness, score)
-        assert torch.equal(below, native)
-        assert torch.equal(above, native)
+    assert fusion.seen_mask is mask
+    assert fusion.seen_objectness is score
+    assert len(fusion.seen_features) == 3
+    for spatial, tokens, size in zip(fusion.seen_features, levels, sizes):
+        assert torch.equal(spatial, tokens.permute(1, 2, 0).reshape(1, 8, *size))
+    assert torch.equal(memory, native)
 
 
 def test_live_routing_rejects_corrupted_memory_position_and_anchor():

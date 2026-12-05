@@ -1,6 +1,6 @@
 # AdeSEG documentation
 
-**Methodology:** [Overall architecture](methodology/OVERVIEW.md) · [FGPI](methodology/FGPI.md) · [TAMP](methodology/TAMP.md) · [YOLO-failure handoff](methodology/FGPI_TTMR_YOLO_FAILURE_HANDOFF_20261125.md) · [Contributions](methodology/CONTRIBUTIONS.md).
+**Methodology:** [Active architecture pipeline](methodology/ARCHITECTURE_PIPELINE.md) · [Overall architecture](methodology/OVERVIEW.md) · [FGPI](methodology/FGPI.md) · [TAMP](methodology/TAMP.md) · [YOLO-failure handoff](methodology/FGPI_TTMR_YOLO_FAILURE_HANDOFF_20261125.md) · [Contributions](methodology/CONTRIBUTIONS.md).
 
 **Experiment design:** [Preflight, controls, evaluation](experiments/PLAN.md) · [Experiment tools](../experiments/README.md).
 

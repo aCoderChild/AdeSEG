@@ -1,4 +1,4 @@
-"""Produce frozen automatic Lean-SAM2 masks from learned box-free FGPI prompts.
+"""Produce frozen automatic Lean-SAM2 masks from FGPI and optional YOLO prompts.
 
 This is the *same* pinned Lean-SAM2 Hiera-B+ backbone as the downstream
 multiscale memory-write experiment. Only image-only manifest rows and
@@ -9,6 +9,7 @@ No later-frame propagation is run by this prompt producer.
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import json
 import math
 from pathlib import Path
@@ -20,10 +21,11 @@ from PIL import Image
 import torch
 import torch.nn.functional as F
 
-from adeseg.device import resolve_device
-from adeseg.modules.fgpi import FGPI, FGPIConfig
-from adeseg.modules.fgpi.acquisition import (
-    early_image_feature, load_acquisition_checkpoint, visible_field_mask,
+from modeling.device import resolve_device
+from modeling.modules.fgpi import FGPI, FGPIConfig
+from modeling.modules.fgpi.acquisition_head import (
+    CandidateQualityGate, early_image_feature, load_acquisition_checkpoint, visible_field_mask,
+    PROPAGATION_DICE_TARGETS,
 )
 from datasets.video import load_manifest, stage_frames
 from scripts.detection_provenance import load_detector_records, verify_detection_export
@@ -33,7 +35,20 @@ from scripts.export_yolo_detections import (
 from scripts.run_lean_memory_fusion_ablation import file_sha256, require_digest
 
 
-PROTOCOL = "adeseg_lean_acquisition_fgpi_frozen_initial_mask_v6"
+PROTOCOL = "adeseg_lean_acquisition_fgpi_frozen_initial_mask_v21"
+HEATMAP_PROMPT_MODE = "heatmap_points_with_optional_yolo_box"
+FGPI_CONFIRMATION_IOU = 0.20
+FGPI_STRONG_CONFIRMATION_IOU = 0.40
+PROMPT_MODE_ORDER = ("combined", "box_only", "box_free")
+PROMPT_STATUS_RANK = {
+    "admitted": 3,
+    "confirms_previous": 3,
+    "box_provisional_confirmed": 3,
+    "confirmation_pending": 2,
+    "candidate_pending": 1,
+    "temporal_mismatch": 1,
+    "box_provisional": 0.5,
+}
 SOFT_ACQUISITION = {
     "foreground_power": 1.0,
     "defer_score": 0.20,
@@ -138,7 +153,74 @@ def learned_admission_weight(objectness, scores, predicted_iou, calibration):
     return 1 / (1 + math.exp(-max(-60.0, min(60.0, logit))))
 
 
-def admission_policy(decoder_iou_threshold=None, calibration=None):
+def detector_mask_containment(mask, box):
+    """Fraction of foreground pixels whose centers fall inside the detector box."""
+    height, width = mask.shape
+    x0, y0, x1, y1 = box
+    if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+        raise ValueError("YOLO box does not fit the candidate mask geometry")
+    y, x = np.nonzero(mask)
+    return float(((x0 <= x + 0.5) & (x + 0.5 < x1)
+                  & (y0 <= y + 0.5) & (y + 0.5 < y1)).mean())
+
+
+def mask_iou(first, second):
+    """Return binary IoU between decoded seed candidates."""
+    if first.shape != second.shape or first.ndim != 2 or second.ndim != 2:
+        raise ValueError("Candidate masks must have matching image geometry")
+    union = np.logical_or(first, second).sum()
+    return float(np.logical_and(first, second).sum() / max(int(union), 1))
+
+
+def admission_policy(decoder_iou_threshold=None, calibration=None, *, gate=None,
+                     min_yolo_containment=None, quality_target=None,
+                     quality_threshold=None, prefer_confirmed_quality=False,
+                     confirm_with_detector=False, single_frame_confirmation=False,
+                     require_box_fgpi_support=False, unified_prompts=False):
+    if unified_prompts and (not isinstance(gate, CandidateQualityGate)
+                            or single_frame_confirmation):
+        raise ValueError("Unified prompts require learned heatmaps and one decode per frame")
+    if isinstance(gate, CandidateQualityGate):
+        if decoder_iou_threshold is not None or calibration is not None:
+            raise ValueError("Learned FGPI does not support legacy admission scores")
+        if min_yolo_containment is not None and not 0 < min_yolo_containment <= 1:
+            raise ValueError("Minimum YOLO containment must be in (0, 1]")
+        threshold = gate.threshold if quality_threshold is None else quality_threshold
+        if not 0 < threshold <= 1:
+            raise ValueError("FGPI quality threshold must be in (0, 1]")
+        score = ("short_horizon_candidate_dice" if quality_target in PROPAGATION_DICE_TARGETS
+                 else "decoded_candidate_dice")
+        policy = {"score": score, "quality_threshold": threshold,
+                  "ranking_score": "decoder_predicted_iou",
+                  "min_yolo_containment": 0.5 if min_yolo_containment is None else min_yolo_containment,
+                  "box_decoder_iou_threshold": 0.5,
+                  "provisional_box_decoder_iou_threshold": 0.4,
+                  "confirmation_iou": FGPI_CONFIRMATION_IOU,
+                  "strong_confirmation_iou": FGPI_STRONG_CONFIRMATION_IOU}
+        if prefer_confirmed_quality:
+            policy["confirmation_selection"] = "higher_decoder_predicted_iou"
+        if confirm_with_detector:
+            policy["detector_confirmation"] = {"min_confidence": 0.7, "min_box_iou": 0.6}
+        if single_frame_confirmation:
+            policy["same_frame_mask_iou"] = policy["strong_confirmation_iou"]
+        if require_box_fgpi_support:
+            policy["box_fgpi_support_threshold"] = threshold
+        if gate.variable_point_counts:
+            policy["variable_point_counts"] = True
+        if unified_prompts:
+            policy["unified_prompts"] = True
+            policy["point_budgets"] = [gate.positives, gate.negatives]
+        return policy
+    if prefer_confirmed_quality:
+        raise ValueError("Confirmed-quality selection requires a learned-point FGPI checkpoint")
+    if confirm_with_detector or single_frame_confirmation:
+        raise ValueError("Detector confirmation requires a learned-point FGPI checkpoint")
+    if require_box_fgpi_support:
+        raise ValueError("Box foreground support requires a learned-point FGPI checkpoint")
+    if quality_threshold is not None:
+        raise ValueError("Quality threshold override requires a learned-point FGPI checkpoint")
+    if min_yolo_containment is not None:
+        raise ValueError("YOLO containment requires a learned-point FGPI checkpoint")
     if calibration is not None:
         if decoder_iou_threshold is not None:
             raise ValueError("Choose one FGPI admission score")
@@ -153,6 +235,142 @@ def admission_policy(decoder_iou_threshold=None, calibration=None):
         raise ValueError("FGPI admission evidence threshold must be between 0 and 1")
     return {"score": score, "evidence_decay": SOFT_ACQUISITION["evidence_decay"],
             "evidence_threshold": threshold}
+
+
+def candidate_rejection_reason(quality, containment, policy):
+    minimum = policy["min_yolo_containment"]
+    if minimum is not None and containment is not None and containment < minimum:
+        return "candidate_outside_yolo_box"
+    if quality < policy["quality_threshold"]:
+        return "candidate_quality_below_threshold"
+    return None
+
+
+def box_candidate_evidence(predicted_iou, containment, policy, *, fgpi_support=None):
+    if predicted_iou is None or not math.isfinite(predicted_iou) or containment is None:
+        raise ValueError("Box-only admission requires decoder IoU and box containment")
+    quality = min(1.0, max(0.0, predicted_iou))
+    if containment < policy["min_yolo_containment"]:
+        return quality, "candidate_outside_yolo_box"
+    if "box_fgpi_support_threshold" in policy:
+        if fgpi_support is None or not 0 <= fgpi_support <= 1:
+            raise ValueError("Box foreground support requires a finite FGPI score in [0, 1]")
+        if fgpi_support < policy["box_fgpi_support_threshold"]:
+            return quality, "box_fgpi_support_below_threshold"
+    if quality < policy["box_decoder_iou_threshold"]:
+        return quality, "box_only_decoder_quality_below_threshold"
+    return quality, None
+
+
+def confirmation_status(overlap, reason, policy, *, anchor_overlap=None,
+                        mode=None, pending_mode=None):
+    strong = policy["strong_confirmation_iou"]
+    if reason is not None:
+        if (reason == "box_only_decoder_quality_below_threshold"
+                and mode == pending_mode == "box_only" and overlap is not None
+                and overlap >= strong):
+            return "confirms_previous"
+        return "deferred"
+    if overlap is None:
+        return "candidate_pending"
+    minimum = policy["confirmation_iou"]
+    if overlap < minimum:
+        return "temporal_mismatch"
+    if overlap >= strong or (anchor_overlap is not None and anchor_overlap >= minimum):
+        return "admitted"
+    return "confirmation_pending"
+
+
+def compare_provisional_box(attempt, provisional, previous_attempt):
+    return (provisional is not None
+            and previous_attempt is not None
+            and previous_attempt["detector_box"] is None
+            and provisional["frame_index"] + 1 == previous_attempt["frame_index"]
+            and previous_attempt["frame_index"] + 1 == attempt["frame_index"]
+            and attempt["prompt_mode"] == provisional["prompt_mode"] == "box_only"
+            and attempt.get("status_reason") in (None, "box_only_decoder_quality_below_threshold"))
+
+
+def provisional_box_status(attempt, status, policy):
+    if attempt["prompt_mode"] != "box_only" or status in ("admitted", "confirms_previous"):
+        return status
+    reason = attempt.get("status_reason")
+    if reason not in (None, "box_only_decoder_quality_below_threshold"):
+        return status
+    weight = attempt.get("admission_weight", 0)
+    if policy["provisional_box_decoder_iou_threshold"] <= weight < policy["box_decoder_iou_threshold"]:
+        return "box_provisional"
+    if (attempt.get("provisional_box_iou", 0) >= policy["strong_confirmation_iou"]
+            and weight >= policy["box_decoder_iou_threshold"]):
+        return "box_provisional_confirmed"
+    return status
+
+
+def select_prompt_attempt(attempts, pending, policy):
+    """Rank by temporal status, then by the decoded mask's predicted IoU."""
+    def decoder_iou(attempt):
+        value = attempt.get("decoder_predicted_iou")
+        return float(value) if value is not None and math.isfinite(float(value)) else -1.0
+
+    def rank(attempt):
+        status = attempt["status"]
+        seed = (pending if status in ("admitted", "confirms_previous")
+                and select_previous_candidate(attempt, pending, policy) else attempt)
+        return (PROMPT_STATUS_RANK.get(status, 0), status == "deferred",
+                decoder_iou(seed), status in ("admitted", "box_provisional_confirmed"))
+
+    return max(attempts, key=rank)
+
+
+def select_previous_candidate(attempt, pending_attempt, policy):
+    """Return whether the earlier candidate wins an adjacent confirmation."""
+    return attempt["status"] == "confirms_previous" or (
+        pending_attempt is not None
+        and policy.get("confirmation_selection") == "higher_decoder_predicted_iou"
+        and (pending_attempt.get("decoder_predicted_iou") is not None
+             and attempt.get("decoder_predicted_iou") is not None
+             and pending_attempt["decoder_predicted_iou"] > attempt["decoder_predicted_iou"])
+    )
+
+
+def select_detector_confirmed_box(current, previous, policy):
+    """Use adjacent YOLO detections to confirm a box-only seed after mask confirmation fails."""
+    rule = policy.get("detector_confirmation")
+    if (rule is None or current is None or previous is None
+            or current.get("detector_box") is None or previous.get("detector_box") is None
+            or previous["frame_index"] + 1 != current["frame_index"]
+            or min(current["detector_confidence"], previous["detector_confidence"])
+            < rule["min_confidence"]):
+        return None
+    if box_iou(previous["detector_box"], current["detector_box"]) < rule["min_box_iou"]:
+        return None
+    # Use the current mask when eligible so it can be emitted immediately.
+    return next((attempt for attempt in (current, previous)
+                 if "admission_weight" in attempt and "status_reason" not in attempt), None)
+
+
+def box_iou(first, second):
+    ax0, ay0, ax1, ay1 = first
+    bx0, by0, bx1, by1 = second
+    intersection = max(0, min(ax1, bx1) - max(ax0, bx0)) * max(0, min(ay1, by1) - max(ay0, by0))
+    union = (ax1 - ax0) * (ay1 - ay0) + (bx1 - bx0) * (by1 - by0) - intersection
+    return intersection / union if union > 0 else 0.0
+
+
+def same_frame_pair(attempts, policy):
+    """Return eligible standalone point and box decodes for same-frame confirmation."""
+    if "same_frame_mask_iou" not in policy:
+        return None
+    by_mode = {item["prompt_mode"]: item for item in attempts
+               if "admission_weight" in item and "status_reason" not in item}
+    if "box_free" in by_mode and "box_only" in by_mode:
+        return by_mode["box_free"], by_mode["box_only"]
+
+
+def select_same_frame_candidate(attempt, pair, policy):
+    if pair is None or attempt["same_frame_mask_iou"] < policy["same_frame_mask_iou"]:
+        return None
+    return max(pair, key=lambda item: item["decoder_predicted_iou"])
 
 
 def _decode_candidate(fgpi, predictor, state, prompt, *, capture_iou):
@@ -171,11 +389,186 @@ def _decode_candidate(fgpi, predictor, state, prompt, *, capture_iou):
     return result, float(predicted_ious[0].max())
 
 
+@torch.inference_mode()
+def decode_frame_candidate(predictor, staged_image, fgpi, head, gate, *,
+                           restrict_visible_field=True, capture_iou=False):
+    """Run the native one-frame point decoder for quality training and legacy export."""
+    state = predictor.init_state(
+        video_path=str(staged_image.parent), offload_video_to_cpu=True, offload_state_to_cpu=False)
+    try:
+        return decode_staged_candidate(
+            predictor, state, staged_image, fgpi, head, gate,
+            restrict_visible_field=restrict_visible_field, capture_iou=capture_iou)
+    finally:
+        predictor.reset_state(state)
+
+
+@torch.inference_mode()
+def decode_staged_candidate(predictor, state, staged_image, fgpi, head, gate, *,
+                            restrict_visible_field=True, capture_iou=False):
+    """Decode points at local frame zero of an initialized Lean video state."""
+    proposal = construct_point_proposal(
+        predictor, state, staged_image, fgpi, head, gate, restrict_visible_field)
+    return decode_proposal(predictor, state, fgpi, proposal, capture_iou=capture_iou)
+
+
+def construct_point_proposal(predictor, state, staged_image, fgpi, head, gate,
+                             restrict_visible_field):
+    height, width = int(state["video_height"]), int(state["video_width"])
+    eligible_mask = None
+    if restrict_visible_field:
+        with Image.open(staged_image) as image:
+            if image.size != (width, height):
+                raise RuntimeError("Lean frame preprocessing changed source-image geometry")
+            eligible_mask = visible_field_mask(np.asarray(image.convert("RGB")))
+    _, backbone, *_ = predictor._get_image_feature(state, frame_idx=0, batch_size=1)
+    tokens = early_image_feature(
+        backbone, getattr(head, "in_channels", 32),
+        feature_grid=getattr(head, "feature_grid", "middle"))
+    return fgpi.construct_box_free(
+        tokens, (height, width), head=head, gate=gate, eligible_mask=eligible_mask)
+
+
+def decode_proposal(predictor, state, fgpi, proposal, *, capture_iou):
+    prompt, details, features = proposal
+    if prompt is None:
+        return None, details, features, None, None
+    height, width = int(state["video_height"]), int(state["video_width"])
+    (frame_idx, object_ids, logits), predicted_iou = _decode_candidate(
+        fgpi, predictor, state, prompt, capture_iou=capture_iou)
+    if (frame_idx != 0 or list(object_ids) != [1]
+            or not isinstance(logits, torch.Tensor)
+            or tuple(logits.shape) != (1, 1, height, width)
+            or not torch.isfinite(logits).all()):
+        raise RuntimeError("Lean first-frame automatic prompt output contract changed")
+    return prompt, details, features, logits[0, 0].float().cpu().numpy() > 0, predicted_iou
+
+
+@torch.inference_mode()
+def decode_frame_alternatives(predictor, staged_image, fgpi, head, gate, *, detector,
+                              unified=False):
+    """Decode each available prompt in an isolated video state."""
+    proposal_state = predictor.init_state(
+        video_path=str(staged_image.parent), offload_video_to_cpu=True, offload_state_to_cpu=False)
+    try:
+        points, details, descriptor = construct_point_proposal(
+            predictor, proposal_state, staged_image, fgpi, head, gate,
+            restrict_visible_field=True)
+        proposals = {"box_free": (points, details, descriptor)}
+        if detector is not None:
+            box = [float(value) for value in detector["box_xyxy"]]
+            proposals["box_only"] = ({
+                "box_xyxy": box, "point_coords": [], "point_labels": [],
+                "mode": "box_only", "decision": "augmented", "selection_strategy": "yolo_box",
+            }, details if unified and points is None else {}, descriptor)
+            if points is not None:
+                proposals["combined"] = (
+                    dict(points, box_xyxy=box, mode="combined"), details, descriptor)
+        if unified:
+            # Pick the inputs before decoding. FGPI proposals never see YOLO.
+            mode = next(mode for mode in PROMPT_MODE_ORDER if mode in proposals)
+            return [decode_proposal(
+                predictor, proposal_state, fgpi, proposals[mode], capture_iou=True)]
+        results = []
+        for mode in PROMPT_MODE_ORDER:
+            if mode in proposals:
+                if proposals[mode][0] is None:
+                    results.append((None, details, descriptor, None, None))
+                    continue
+                # Each candidate gets an isolated decoder state. Only the proposal
+                # tensors are shared, so prompt state cannot leak between modes.
+                state = predictor.init_state(
+                    video_path=str(staged_image.parent), offload_video_to_cpu=True,
+                    offload_state_to_cpu=False)
+                try:
+                    results.append(decode_proposal(
+                        predictor, state, fgpi, proposals[mode], capture_iou=True))
+                finally:
+                    predictor.reset_state(state)
+        return results
+    finally:
+        predictor.reset_state(proposal_state)
+
+
+def learned_attempt(result, attempt, head, policy, previous, anchor, *, provisional_box=None,
+                    previous_attempt=None):
+    prompt, details, descriptor, mask, predicted_iou = result
+    mode = prompt["mode"] if prompt is not None else None
+    attempt = dict(details, **attempt, prompt_mode=mode)
+    if prompt is None:
+        return dict(attempt, status="learned_abstain")
+    if predicted_iou is None or not 0 <= predicted_iou <= 1:
+        raise RuntimeError("Learned prompt candidates require a decoder IoU in [0, 1]")
+    attempt["decoder_predicted_iou"] = predicted_iou
+    mask_pixels = int(np.count_nonzero(mask))
+    attempt["decoded_mask_fraction"] = mask_pixels / mask.size
+    box = attempt["detector_box"] if mode in ("combined", "box_only") else None
+    if box is not None:
+        x0, y0, x1, y1 = box
+        height, width = mask.shape
+        if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+            raise ValueError("YOLO box does not fit the candidate mask geometry")
+        attempt["detector_box_fraction"] = (x1 - x0) * (y1 - y0) / mask.size
+        if mode == "combined" and "point_coords" in prompt:
+            points_in_box = [
+                label
+                for (x, y), label in zip(
+                    prompt["point_coords"], prompt["point_labels"], strict=True)
+                if x0 <= x < x1 and y0 <= y < y1
+            ]
+            attempt["positive_points_in_yolo_box"] = points_in_box.count(1)
+            attempt["negative_points_in_yolo_box"] = points_in_box.count(0)
+    if not mask_pixels:
+        return dict(attempt, status="empty_initial_mask")
+
+    containment = detector_mask_containment(mask, box) if box is not None else None
+    if mode == "box_only":
+        support = None
+        if "box_fgpi_support_threshold" in policy:
+            with torch.inference_mode():
+                support = float(head.quality_logit(descriptor).sigmoid().item())
+            if not 0 <= support <= 1:
+                raise FloatingPointError("Non-finite FGPI box support")
+            attempt["box_fgpi_support"] = support
+        quality, reason = box_candidate_evidence(
+            predicted_iou, containment, policy, fgpi_support=support)
+    else:
+        with torch.inference_mode():
+            quality = float(head.quality_logit(descriptor).sigmoid().item())
+        if not math.isfinite(quality):
+            raise FloatingPointError("Non-finite FGPI candidate quality")
+        reason = candidate_rejection_reason(quality, containment, policy)
+        attempt["point_proposal_quality"] = quality
+    attempt.update(admission_weight=quality, detector_mask_containment=containment)
+    if reason is not None:
+        attempt["status_reason"] = reason
+    overlap = anchor_overlap = None
+    if (previous is not None and previous[2].frame_index + 1 == attempt["frame_index"]
+            and reason != "candidate_outside_yolo_box"):
+        overlap = mask_iou(previous[1], mask)
+        attempt["confirmation_iou"] = overlap
+        if anchor is not None and reason is None:
+            anchor_overlap = mask_iou(anchor[1], mask)
+            attempt["confirmation_anchor_iou"] = anchor_overlap
+    status = confirmation_status(
+        overlap, reason, policy, anchor_overlap=anchor_overlap, mode=mode,
+        pending_mode=previous[3]["prompt_mode"] if previous is not None else None)
+    provisional = provisional_box[1] if provisional_box else None
+    if compare_provisional_box(attempt, provisional, previous_attempt):
+        attempt["provisional_box_iou"] = mask_iou(provisional_box[0], mask)
+    attempt["status"] = provisional_box_status(attempt, status, policy)
+    return attempt
+
+
 def produce_sequence(predictor, frames, detections, output, *,
                      acquisition_head, acquisition_gate, positives=1,
                      negatives=1, detect_frame=None, restrict_visible_field=True,
-                     decoder_iou_threshold=None, admission_calibration=None):
-    """Return prompt row and diagnostic; no GT, no previous/future mask is read."""
+                     decoder_iou_threshold=None, admission_calibration=None,
+                     min_yolo_containment=None, quality_threshold=None,
+                     prefer_confirmed_quality=False, confirm_with_detector=False,
+                     single_frame_confirmation=False, require_box_fgpi_support=False,
+                     unified_prompts=False):
+    """Scan image-only frames and admit only a stable decoded seed candidate."""
     if acquisition_head is None or acquisition_gate is None:
         raise ValueError("Learned FGPI requires a head and point selection settings")
     if not frames:
@@ -183,95 +576,174 @@ def produce_sequence(predictor, frames, detections, output, *,
     if any(frame.mask_path is not None for frame in frames):
         raise ValueError("GT-bearing manifest cannot enter Lean prompt generation")
     fgpi = FGPI(FGPIConfig(positive_points=positives, negative_points=negatives))
-    first_detection = min(detections, key=lambda row: row["frame_index"], default=None)
+    learned_points = isinstance(acquisition_gate, CandidateQualityGate)
+    if learned_points and (
+            (positives, negatives) != (acquisition_gate.positives, acquisition_gate.negatives)
+            or not restrict_visible_field):
+        raise ValueError("Learned FGPI requires the point budgets and visible field used in calibration")
+    detection_rows = detections
+    if detections and not learned_points:
+        detection_rows = [min(detections, key=lambda row: row["frame_index"])]
+    detections_by_frame = {row["frame_index"]: row for row in detection_rows}
     attempts = []
     evidence_state = 0.0
     use_decoder_iou = decoder_iou_threshold is not None or admission_calibration is not None
-    threshold = admission_policy(decoder_iou_threshold, admission_calibration)["evidence_threshold"]
+    policy = admission_policy(
+        decoder_iou_threshold, admission_calibration, gate=acquisition_gate,
+        min_yolo_containment=min_yolo_containment, quality_threshold=quality_threshold,
+        prefer_confirmed_quality=prefer_confirmed_quality,
+        confirm_with_detector=confirm_with_detector,
+        single_frame_confirmation=single_frame_confirmation,
+        require_box_fgpi_support=require_box_fgpi_support, unified_prompts=unified_prompts)
+    threshold = policy["quality_threshold" if learned_points else "evidence_threshold"]
     detector_stopped = False
+    pending_candidate = None
+    confirmation_anchor = None
+    provisional_box = None
+    previous_box_candidate = None
+    selected_candidate = None
+    detector_confirmed = False
     with tempfile.TemporaryDirectory(prefix="adeseg_lean_fgpi_prompt_") as stage:
         directory = Path(stage)
-        for position, frame in enumerate(frames):
+        for frame in frames:
+            previous_attempt = attempts[-1] if attempts else None
             selected = None
             if detect_frame is not None:
                 if not detector_stopped:
                     selected = detect_frame(frame)
-                    detector_stopped = selected is not None
-            elif first_detection is not None and first_detection["frame_index"] == frame.frame_index:
-                selected = first_detection
+                    detector_stopped = selected is not None and not learned_points
+            else:
+                selected = detections_by_frame.get(frame.frame_index)
             source = "learned_current_frame"
             selected_frame_index = frame.frame_index
             selected_box = selected["box_xyxy"] if selected else None
             selected_confidence = selected["confidence"] if selected else None
+            context = dict(frame_index=selected_frame_index, source=source,
+                           detector_box=selected_box, detector_confidence=selected_confidence)
             stage_frames([frame], directory)
-            with torch.inference_mode():
-                state = predictor.init_state(
-                    video_path=stage, offload_video_to_cpu=True, offload_state_to_cpu=False)
-                try:
-                    height, width = int(state["video_height"]), int(state["video_width"])
-                    eligible_mask = None
-                    if restrict_visible_field:
-                        with Image.open(frame.image_path) as image:
-                            if image.size != (width, height):
-                                raise RuntimeError("Lean frame preprocessing changed source-image geometry")
-                            eligible_mask = visible_field_mask(np.asarray(image.convert("RGB")))
-                    image_hw = (height, width)
-                    _, backbone, *_ = predictor._get_image_feature(
-                        state, frame_idx=0, batch_size=1)
-                    tokens = early_image_feature(
-                        backbone, getattr(acquisition_head, "in_channels", 32))
-                    prompt, details, foreground = fgpi.construct_box_free(
-                        tokens, image_hw, head=acquisition_head, gate=acquisition_gate,
-                        eligible_mask=eligible_mask)
-                    if prompt is None:
-                        evidence_state = accumulate_evidence(evidence_state, 0.0)
-                        attempts.append(dict(details, status="learned_abstain",
-                                             frame_index=selected_frame_index, source=source,
-                                             evidence_state=evidence_state))
-                        continue
-                    (local_frame, object_ids, logits), predicted_iou = _decode_candidate(
-                        fgpi, predictor, state, prompt, capture_iou=use_decoder_iou)
-                    if (local_frame != 0 or list(object_ids) != [1]
-                            or not isinstance(logits, torch.Tensor)
-                            or tuple(logits.shape) != (1, 1, height, width)
-                            or not torch.isfinite(logits).all()):
-                        raise RuntimeError("Lean first-frame automatic prompt output contract changed")
-                    mask = logits[0, 0].detach().float().cpu().numpy() > 0
-                    if mask.any():
-                        scores = score_acquisition(mask, foreground, details["objectness"], selected)
-                        if admission_calibration is not None:
-                            scores["sam2_predicted_iou"] = predicted_iou
-                            scores["admission_weight"] = learned_admission_weight(
-                                details["objectness"], scores, predicted_iou, admission_calibration)
-                        elif use_decoder_iou:
-                            scores["sam2_predicted_iou"] = predicted_iou
-                            scores["admission_weight"] = (
-                                details["objectness"] * min(1.0, max(0.0, predicted_iou)))
-                        evidence_state = accumulate_evidence(evidence_state, scores["admission_weight"])
-                        admitted = evidence_state >= threshold
-                        attempts.append(dict(
-                            details, **scores, evidence_state=evidence_state,
-                            status="admitted" if admitted else "deferred",
-                            frame_index=selected_frame_index, source=source,
-                            detector_box=selected_box, detector_confidence=selected_confidence))
-                        if admitted:
-                            break
-                        continue
+            staged_image = directory / "000000.jpg"
+            try:
+                if learned_points:
+                    results = decode_frame_alternatives(
+                        predictor, staged_image, fgpi, acquisition_head, acquisition_gate,
+                        detector=selected, **({"unified": True} if unified_prompts else {}))
+                    frame_attempts = [
+                        learned_attempt(candidate, context, acquisition_head, policy,
+                                        pending_candidate, confirmation_anchor,
+                                        provisional_box=provisional_box,
+                                        previous_attempt=previous_attempt)
+                        for candidate in results
+                    ]
+                    attempt = select_prompt_attempt(
+                        frame_attempts, pending_candidate[3] if pending_candidate else None, policy)
+                    result = next(candidate for candidate, recorded in zip(results, frame_attempts)
+                                  if recorded is attempt)
+                    box_candidate = next(
+                        ((candidate[0], candidate[3], frame, recorded)
+                         for candidate, recorded in zip(results, frame_attempts)
+                         if recorded["prompt_mode"] == "box_only"), None)
+                    if box_candidate is not None:
+                        provisional_box = (
+                            (box_candidate[1], box_candidate[3])
+                            if box_candidate[3]["status"] == "box_provisional" else None)
+                    if len(frame_attempts) > 1:
+                        attempt = dict(attempt, alternate_prompt_attempts=[
+                            candidate for candidate in frame_attempts if candidate is not attempt
+                        ])
+                    pair = same_frame_pair(frame_attempts, policy)
+                    if pair is not None:
+                        masks = {item["prompt_mode"]: candidate[3]
+                                 for candidate, item in zip(results, frame_attempts)}
+                        attempt["same_frame_mask_iou"] = mask_iou(
+                            masks["box_free"], masks["box_only"])
+                else:
+                    result = decode_frame_candidate(
+                        predictor, staged_image, fgpi, acquisition_head, acquisition_gate,
+                        restrict_visible_field=restrict_visible_field, capture_iou=use_decoder_iou)
+            finally:
+                staged_image.unlink()
+
+            prompt, details, features, mask, predicted_iou = result
+            if not learned_points:
+                attempt = dict(details, **context,
+                               prompt_mode=prompt["mode"] if prompt is not None else None)
+            attempts.append(attempt)
+            if learned_points:
+                if attempt["status"] == "box_provisional_confirmed":
+                    selected_candidate = (prompt, mask, frame, attempt)
+                    break
+                if (attempt["status"] in ("confirms_previous", "admitted")
+                        and pending_candidate is not None):
+                    selected_candidate = (
+                        pending_candidate if select_previous_candidate(
+                            attempt, pending_candidate[3], policy)
+                        else (prompt, mask, frame, attempt))
+                    break
+                confirmed = select_same_frame_candidate(attempt, pair, policy)
+                if confirmed is not None:
+                    candidate = next(candidate for candidate, recorded in zip(results, frame_attempts)
+                                     if recorded is confirmed)
+                    selected_candidate = (candidate[0], candidate[3], frame, confirmed)
+                    break
+                current_box_attempt = box_candidate[3] if box_candidate is not None else None
+                confirmed = select_detector_confirmed_box(
+                    current_box_attempt,
+                    previous_box_candidate[3] if previous_box_candidate is not None else None,
+                    policy)
+                if confirmed is not None:
+                    selected_candidate = (box_candidate if confirmed is current_box_attempt
+                                          else previous_box_candidate)
+                    detector_confirmed = True
+                    break
+                previous_box_candidate = box_candidate
+            if prompt is None or mask is None or not mask.any():
+                attempt["status"] = "learned_abstain" if prompt is None else "empty_initial_mask"
+                pending_candidate = None
+                confirmation_anchor = None
+                if not learned_points:
                     evidence_state = accumulate_evidence(evidence_state, 0.0)
-                    attempts.append({"status": "empty_initial_mask", "frame_index": selected_frame_index,
-                                     "source": source, "evidence_state": evidence_state})
-                finally:
-                    predictor.reset_state(state)
-                    (directory / "000000.jpg").unlink()
-        else:
-            status = ("learned_abstain" if any(a["status"] != "empty_initial_mask" for a in attempts)
-                      else "empty_initial_mask")
-            return None, {"status": status, "source_frames": len(frames), "attempts": attempts,
-                          "admission_evidence": evidence_state}
-    selected_image_sha256 = file_sha256(frame.image_path)
+                    attempt["evidence_state"] = evidence_state
+                continue
+
+            if learned_points:
+                confirmation_anchor = (pending_candidate
+                                       if attempt["status"] == "confirmation_pending" else None)
+                pending_candidate = ((prompt, mask, frame, attempt)
+                                     if "status_reason" not in attempt else None)
+            else:
+                scores = score_acquisition(mask, features, details["objectness"], selected)
+                if admission_calibration is not None:
+                    scores["sam2_predicted_iou"] = predicted_iou
+                    scores["admission_weight"] = learned_admission_weight(
+                        details["objectness"], scores, predicted_iou, admission_calibration)
+                elif use_decoder_iou:
+                    scores["sam2_predicted_iou"] = predicted_iou
+                    scores["admission_weight"] = (
+                        details["objectness"] * min(1.0, max(0.0, predicted_iou)))
+                evidence_state = accumulate_evidence(evidence_state, scores["admission_weight"])
+                attempt.update(scores, evidence_state=evidence_state,
+                               status="admitted" if evidence_state >= threshold else "deferred")
+                if attempt["status"] == "admitted":
+                    selected_candidate = (prompt, mask, frame, attempt)
+                    break
+
+    scan_end_frame = attempts[-1]["frame_index"]
+    diagnostic = {
+        "source_frames": len(frames),
+        "scan_end_frame": scan_end_frame,
+        "attempts": attempts,
+        **({"detector_confirmed": True} if detector_confirmed else {}),
+        **({"admission_evidence": evidence_state} if not learned_points else {}),
+    }
+    if selected_candidate is None:
+        status = ("empty_initial_mask" if all(a["status"] == "empty_initial_mask" for a in attempts)
+                  else "learned_abstain")
+        return None, dict(diagnostic, status=status)
+    prompt, mask, selected_frame, selected_attempt = selected_candidate
+    selected_image_sha256 = file_sha256(selected_frame.image_path)
     name = frames[0].video_id
     relative_mask = Path("automatic_masks") / name / (
-        f"{selected_frame_index:06d}.png")
+        f"{selected_attempt['frame_index']:06d}.png")
     destination = output / relative_mask
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists() or destination.is_symlink():
@@ -279,7 +751,8 @@ def produce_sequence(predictor, frames, detections, output, *,
     Image.fromarray(mask.astype(np.uint8) * 255).save(destination)
     row = {
         "video_id": name,
-        "frame_index": selected_frame_index,
+        "frame_index": selected_attempt["frame_index"],
+        "available_frame_index": scan_end_frame,
         "mask_path": relative_mask.as_posix(),
         "image_sha256": selected_image_sha256,
         "mask_sha256": file_sha256(destination),
@@ -289,19 +762,19 @@ def produce_sequence(predictor, frames, detections, output, *,
     }
     return row, {
         "status": "completed",
-        "source_frames": len(frames),
-        "selected_frame": selected_frame_index,
-        "admission_evidence": evidence_state,
-        "admission_threshold": threshold,
-        "admission_weight": scores["admission_weight"],
+        **diagnostic,
+        "selected_frame": selected_attempt["frame_index"],
+        "admission_threshold": (policy["box_decoder_iou_threshold"] if prompt["mode"] == "box_only"
+                                else threshold),
+        "admission_weight": selected_attempt["admission_weight"],
         "selected_image_sha256": selected_image_sha256,
         "prompt_mode": prompt["mode"],
-        "acquisition_source": source,
-        "attempts": attempts,
+        "acquisition_source": selected_attempt["source"],
         "prompt_details": prompt,
         "initial_mask_sha256": row["mask_sha256"],
         "initial_foreground_pixels": int(mask.sum()),
-        "post_prompt_frames": len(frames) - position - 1,
+        "post_prompt_frames": sum(
+            frame.frame_index > selected_frame.frame_index for frame in frames),
     }
 
 
@@ -311,7 +784,11 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
                         positives=5, negatives=5, device="auto",
                         detector_model=None, detector_options=None,
                         restrict_visible_field=True, decoder_iou_threshold=None,
-                        admission_calibration=None):
+                        admission_calibration=None, min_yolo_containment=None,
+                        quality_threshold=None, prefer_confirmed_quality=False,
+                        variable_point_counts=False, confirm_with_detector=False,
+                        single_frame_confirmation=False, require_box_fgpi_support=False,
+                        unified_prompts=False):
     from scripts.run_author_baseline import build_author_predictor, source_identity
     device = resolve_device(device)
     manifest = Path(manifest).resolve(strict=True)
@@ -323,6 +800,10 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
             or type(negatives) is not int or not 1 <= negatives <= 8):
         raise ValueError("Invalid FGPI point budgets")
     live_detector = detector_model is not None
+    if min_yolo_containment is not None and detections is None:
+        raise ValueError("YOLO containment requires live or exported detections")
+    if (confirm_with_detector or single_frame_confirmation or require_box_fgpi_support) and detections is None:
+        raise ValueError("Detector admission options require live or exported detections")
     if live_detector or any(value is not None for value in (
             detections, detector_checkpoint, detector_sha256)):
         if detections is None or detector_checkpoint is None or detector_sha256 is None:
@@ -353,6 +834,23 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
     acquisition_head, acquisition_gate, acquisition_provenance = load_acquisition_checkpoint(
         acquisition_checkpoint, backbone_sha256=backbone_sha256,
         lean_source_revision=revision, device=device)
+    if variable_point_counts:
+        if not isinstance(acquisition_gate, CandidateQualityGate):
+            raise ValueError("Variable point counts require learned heatmaps")
+        acquisition_gate = replace(acquisition_gate, variable_point_counts=True)
+    policy = admission_policy(decoder_iou_threshold, admission_calibration, gate=acquisition_gate,
+                              min_yolo_containment=min_yolo_containment,
+                              quality_target=acquisition_provenance.get("quality_target"),
+                              quality_threshold=quality_threshold,
+                              prefer_confirmed_quality=prefer_confirmed_quality,
+                              confirm_with_detector=confirm_with_detector,
+                              single_frame_confirmation=single_frame_confirmation,
+                              require_box_fgpi_support=require_box_fgpi_support,
+                              unified_prompts=unified_prompts)
+    if isinstance(acquisition_gate, CandidateQualityGate) and (
+            (positives, negatives) != (acquisition_gate.positives, acquisition_gate.negatives)
+            or not restrict_visible_field):
+        raise ValueError("Learned FGPI requires the point budgets and visible field used in calibration")
     videos = load_manifest(
         manifest, split, require_contiguous=True, require_jpeg=True,
         safe_output_ids=True, require_masks=False)
@@ -372,6 +870,10 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
         detection_receipt = verify_detection_export(
             manifest, detections, detector_checkpoint, split=split,
             image_only_manifest=True)
+        coverage = detection_receipt.get("processed_frames_per_video")
+        if min_yolo_containment is not None and coverage is not None and any(
+                coverage[name] != len(frames) for name, frames in videos.items()):
+            raise ValueError("YOLO containment requires a full export or a live detector")
         frozen_detections = load_detector_records(detections, videos)
     else:
         detection_receipt = None
@@ -390,7 +892,14 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
                 acquisition_gate=acquisition_gate, detect_frame=detect_frame,
                 restrict_visible_field=restrict_visible_field,
                 decoder_iou_threshold=decoder_iou_threshold,
-                admission_calibration=admission_calibration)
+                admission_calibration=admission_calibration,
+                min_yolo_containment=min_yolo_containment,
+                quality_threshold=quality_threshold,
+                prefer_confirmed_quality=prefer_confirmed_quality,
+                confirm_with_detector=confirm_with_detector,
+                single_frame_confirmation=single_frame_confirmation,
+                require_box_fgpi_support=require_box_fgpi_support,
+                unified_prompts=unified_prompts)
         finally:
             del predictor
         diagnostics[name] = diagnostic
@@ -423,8 +932,9 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
     receipt = {
         "protocol": PROTOCOL,
         "producer_source_sha256": file_sha256(Path(__file__).resolve()),
-        "mode": "box_free", "split": split,
-        "soft_acquisition": admission_policy(decoder_iou_threshold, admission_calibration),
+        "mode": (HEATMAP_PROMPT_MODE if isinstance(acquisition_gate, CandidateQualityGate)
+                 else "box_free"), "split": split,
+        "soft_acquisition": policy,
         "admission_calibration": admission_calibration,
         "image_only_manifest_sha256": file_sha256(manifest),
         "detections_sha256": (
@@ -474,10 +984,26 @@ def main(argv=None):
                    help="Kvasir-trained learned FGPI acquisition checkpoint")
     p.add_argument("--positives", type=int, default=5)
     p.add_argument("--negatives", type=int, default=5)
+    p.add_argument("--variable-point-counts", action="store_true",
+                   help="Treat heatmap point budgets as maxima")
     p.add_argument("--decoder-iou-threshold", type=float,
                    help="Admit using smoothed FGPI presence times SAM2 predicted IoU")
     p.add_argument("--admission-calibration", type=Path,
                    help="Frozen logistic candidate-quality calibration JSON")
+    p.add_argument("--min-yolo-containment", type=float,
+                   help="Minimum fraction of a learned FGPI mask inside a same-frame YOLO box")
+    p.add_argument("--quality-threshold", type=float,
+                   help="Override the learned FGPI admission threshold")
+    p.add_argument("--prefer-confirmed-quality", action="store_true",
+                   help="Keep the higher-quality candidate after adjacent confirmation")
+    p.add_argument("--confirm-with-detector", action="store_true",
+                   help="Allow adjacent high-confidence overlapping YOLO boxes to confirm a box-only seed")
+    p.add_argument("--single-frame-confirmation", action="store_true",
+                   help="Allow agreement between eligible standalone point and box masks")
+    p.add_argument("--unified-prompts", action="store_true",
+                   help="Decode all available point and box inputs together in one native call")
+    p.add_argument("--require-box-fgpi-support", action="store_true",
+                   help="Require the same-frame FGPI score to support box-only admission")
     p.add_argument("--unrestricted-points", action="store_true",
                    help="Allow points anywhere in the frame for a matched control")
     p.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
@@ -487,9 +1013,17 @@ def main(argv=None):
         a.detector_sha256, a.checkpoint, a.checkpoint_sha256,
         a.output, split=a.split,
         positives=a.positives, negatives=a.negatives,
+        variable_point_counts=a.variable_point_counts,
         device=a.device,
         decoder_iou_threshold=a.decoder_iou_threshold,
         admission_calibration=a.admission_calibration,
+        min_yolo_containment=a.min_yolo_containment,
+        quality_threshold=a.quality_threshold,
+        prefer_confirmed_quality=a.prefer_confirmed_quality,
+        confirm_with_detector=a.confirm_with_detector,
+        single_frame_confirmation=a.single_frame_confirmation,
+        require_box_fgpi_support=a.require_box_fgpi_support,
+        unified_prompts=a.unified_prompts,
         restrict_visible_field=not a.unrestricted_points,
         acquisition_checkpoint=a.acquisition_checkpoint)
     print(json.dumps({

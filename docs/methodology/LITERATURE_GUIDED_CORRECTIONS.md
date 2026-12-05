@@ -1,5 +1,8 @@
 # Literature-guided corrections to the Lean-SAM2 multiscale memory study
 
+These notes describe the earlier two-level study. The [December pipeline](ARCHITECTURE_PIPELINE.md)
+documents the completed three-level causal runs.
+
 **Code status:** implementation-level changes; NO held-out segmentation or GPU
 speedup claims. **Papers motivate the research choices; they do not validate
 this adapter or guarantee a Dice improvement.** Use the pinned Lean source and
@@ -50,9 +53,9 @@ source-bound checkpoints when comparing outcomes.
    Supports distinguishing bank write, read, compression, and long-term
    retention. It does not establish that our enriched SAM2 bank is superior.
 
-## Current initialization: one box-free prompt path
+## Earlier initialization with box-free prompts
 
-The active path is:
+The earlier point-only path was:
 
 \`\`\`text
 image -> Lean early FPN -> box-free FGPI points
@@ -113,7 +116,7 @@ Current objective (same-frame memory distillation):
 + \beta \operatorname{SmoothL1}(\widetilde M_t,M_t).
 \`\`\`
 
-The causal rollout trainer in `training/causal_memory_fusion.py`
+The causal rollout trainer in `modeling/training/causal_rollout_trainer.py`
 scores subsequent frames with binary cross-entropy and foreground Dice.
 Each frame reads memory from earlier frames. Native TAMP and TCIM continue
 to govern token retention.
@@ -158,7 +161,7 @@ python -m scripts.capture_lean_memory_train \
   --device cuda --output "$OUT/direct_gt_captures"
 
 # Retrain all learned modes using the NEW capture manifest and source digests.
-python -m training.lean_memory_fusion \
+python -m modeling.training.memory_fusion_trainer \
   --manifest "$OUT/direct_gt_captures/train_memory_captures.json" \
   --split-file "$SPLIT_FILE" --input-mode full \
   --teacher-target-policy feasible_clipped \
