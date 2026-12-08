@@ -11,7 +11,7 @@ scripts.score_lean_memory_ablations to compute Dice *after* predictions freeze.
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 import hashlib
 import json
 import platform
@@ -27,6 +27,7 @@ import torch
 
 from modeling.device import resolve_device
 from modeling.inference import prompt_anchor_runtime
+from modeling.inference.lean_encoder import use_dense_propagation_encoder
 from modeling.inference.lean_fusion_checkpoint import get_fusion
 from modeling.prompts.manifest import load_frozen_prompts, require_digest, validate_direct_prompt
 from modeling.prompts.replay import (
@@ -35,6 +36,7 @@ from modeling.prompts.replay import (
     load_frozen_prompt_mask,
 )
 from modeling.inference.memory_fusion_runtime import route_memory_feature_fusion
+from modeling.memory import spatial_rope, spatial_rope_mps
 from datasets.video import load_manifest, stage_frames
 from modeling.memory.memory_feature_fusion import (
     EarlyFeatureMemoryFusion, implementation_sha256,
@@ -42,6 +44,27 @@ from modeling.memory.memory_feature_fusion import (
 
 
 FORMAT = "adeseg_lean_memory_fusion_video_v3"
+
+
+@contextmanager
+def _use_causal_pointer_prefix(predictor):
+    """Use only the observed prefix when normalizing object-pointer positions."""
+    name = "_prepare_memory_conditioned_features"
+    prepare = getattr(predictor, name, None)
+    if name in vars(predictor) or not callable(prepare):
+        raise RuntimeError("Causal pointer positions require the pinned Lean-SAM2 memory API")
+
+    def prepare_prefix(*, frame_idx, num_frames, track_in_reverse, **kwargs):
+        if track_in_reverse or not 0 <= frame_idx < num_frames:
+            raise RuntimeError("Expected forward memory attention on the staged timeline")
+        return prepare(frame_idx=frame_idx, num_frames=frame_idx + 1,
+                       track_in_reverse=track_in_reverse, **kwargs)
+
+    setattr(predictor, name, prepare_prefix)
+    try:
+        yield
+    finally:
+        delattr(predictor, name)
 
 
 def summarize_resident_memory(state):
@@ -137,7 +160,8 @@ def verify_native_tamp_dump(path):
 def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
                    input_mode="full", dump_tamp_indices=False,
                    initialization_mode="mask_reprompt", preserve_source_timeline=False,
-                   automatic_tamp_anchors=False):
+                   automatic_tamp_anchors=False, indexed_spatial_rope=False,
+                   dense_propagation_encoder=False, causal_pointer_prefix=False):
     """Run causal one-shot propagation, recording masks but never reading GT."""
     from scripts.memory_token_io import synchronize_storage
     if automatic_tamp_anchors:
@@ -190,6 +214,22 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
                 synchronize_storage(device)
                 beginning = time.perf_counter()
                 with ExitStack() as stack:
+                    if causal_pointer_prefix:
+                        stack.enter_context(_use_causal_pointer_prefix(predictor))
+                    if dense_propagation_encoder:
+                        stack.enter_context(use_dense_propagation_encoder(predictor))
+                    rotary_reads = []
+                    if indexed_spatial_rope:
+                        if device == "mps":
+                            stack.enter_context(
+                                spatial_rope_mps.indexed_spatial_rope_mps(
+                                    predictor, rotary_reads))
+                        elif device == "cpu":
+                            stack.enter_context(
+                                spatial_rope.indexed_spatial_rope(
+                                    predictor, rotary_reads))
+                        else:
+                            raise ValueError("Indexed spatial RoPE requires CPU or MPS")
                     if automatic_tamp_anchors:
                         stack.enter_context(prompt_anchor_runtime.route_prompt_mask_anchor(
                             predictor, state=state, prompt_frame=local_prompt,
@@ -272,6 +312,11 @@ def infer_sequence(predictor, frames, prompt, folder, fusion, arm, device,
         "initialization_mode": initialization_mode,
         **({"automatic_tamp_anchor_status": anchor_status} if automatic_tamp_anchors else {}),
         "preserve_source_timeline": preserve_source_timeline,
+        "propagation_image_encoder": (
+            "dense_hiera" if dense_propagation_encoder else "native_lean"),
+        "object_pointer_timeline": (
+            "observed_prefix" if causal_pointer_prefix else "full_clip"),
+        "indexed_spatial_rope": bool(indexed_spatial_rope),
         "predictions": rows,
         "memory_writes_checked": len(telemetry),
         "memory_writes_modified": sum(t["changed_elements"] > 0 for t in telemetry),
@@ -445,7 +490,11 @@ def run(args):
             args.arm, args.fusion_checkpoint, args.fusion_sha256,
             args.checkpoint_sha256, args.train_manifest_sha256,
             "cpu", input_mode=input_mode,
-            initialization_mode=initialization_mode)
+            initialization_mode=initialization_mode,
+            lean_source_revision=revision,
+            indexed_spatial_rope=True,
+            propagation_image_encoder="dense_hiera",
+            causal_pointer_prefix=True)
         if args.arm == "fusion":
             preserve_native_no_object = bool(preview.config.preserve_native_no_object)
             # The payload was authenticated in get_fusion. Keep the objective
@@ -475,7 +524,11 @@ def run(args):
             args.arm, args.fusion_checkpoint, args.fusion_sha256,
             args.checkpoint_sha256, args.train_manifest_sha256,
             args.device, input_mode=input_mode,
-            initialization_mode=initialization_mode)
+            initialization_mode=initialization_mode,
+            lean_source_revision=revision,
+            indexed_spatial_rope=True,
+            propagation_image_encoder="dense_hiera",
+            causal_pointer_prefix=True)
         if video_fusion_digest != fusion_digest:
             raise RuntimeError("Authenticated fusion checkpoint changed during evaluation")
         if (args.arm == "fusion" and
@@ -489,6 +542,10 @@ def run(args):
             dump_tamp_indices=getattr(args, "dump_tamp_indices", False),
             initialization_mode=initialization_mode,
             automatic_tamp_anchors=automatic_tamp_anchors,
+            preserve_source_timeline=True,
+            indexed_spatial_rope=True,
+            dense_propagation_encoder=True,
+            causal_pointer_prefix=True,
         )
         print(f"[{args.arm}] {video_id}: {len(sequences[video_id]['predictions'])} propagated frames", flush=True)
         del model, fusion
@@ -550,6 +607,11 @@ def run(args):
         "automatic_prompt_producer": producer,
         "backbone_sha256": file_sha256(checkpoint),
         "lean_source_revision": revision,
+        "preserve_source_timeline": True,
+        "propagation_image_encoder": "dense_hiera",
+        "object_pointer_timeline": "observed_prefix",
+        "indexed_spatial_rope": True,
+        "labels_read_during_inference": False,
         "fusion_checkpoint_sha256": fusion_digest if args.arm == "fusion" else None,
         "fusion_implementation_sha256": implementation_sha256() if args.arm != "native" else None,
         "sequences": sequences,
