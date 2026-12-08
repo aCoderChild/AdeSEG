@@ -8,6 +8,7 @@ from dataclasses import replace
 from itertools import product
 import json
 from pathlib import Path
+import shutil
 import tempfile
 from types import SimpleNamespace
 import sys
@@ -26,7 +27,8 @@ from modeling.modules.fgpi.acquisition_head import (
     AcquisitionGate, DECODED_DICE_TARGET, HEATMAP_QUALITY_INPUT, TRANSITION_ROLLOUT_TARGET,
     ForegroundAcquisitionHead, acquisition_checkpoint,
     CandidateQualityGate, MultiScaleForegroundAcquisitionHead, acquisition_loss,
-    decoded_mask_dice, early_image_feature, learned_candidate, load_acquisition_checkpoint,
+    decoded_mask_dice, early_image_feature, foreground_peak_loss, learned_candidate,
+    load_acquisition_checkpoint,
     point_heatmap_loss, point_heatmap_targets, visible_field_mask,
 )
 from datasets.io import load_binary_mask
@@ -67,11 +69,14 @@ def load_partition(manifest, split_file):
             raise ValueError("Invalid partition row")
         if any(contains_forbidden_source(row.get(field)) for field in (
                 "source_group", "source_dataset", "dataset", "video_id",
-                "image_id", "image", "mask")):
+                "image_id", "image", "mask", "box_annotation")):
             raise ValueError("PolypGen records are forbidden from public FGPI data")
         ids.add(row["image_id"])
         observed[split].add(row["source_group"])
-        for path_key, digest_key in (("image", "image_sha256"), ("mask", "annotation_sha256")):
+        annotation = "box_annotation" if "box_annotation" in row else "mask"
+        if annotation == "box_annotation" and (split != "train" or row.get("mask") is not None):
+            raise ValueError("Box-only supervision requires a training example without a mask")
+        for path_key, digest_key in (("image", "image_sha256"), (annotation, "annotation_sha256")):
             digest = file_sha256(Path(row[path_key]))
             if digest != row[digest_key]:
                 raise ValueError(f"{path_key} hash mismatch: {row[path_key]}")
@@ -80,6 +85,30 @@ def load_partition(manifest, split_file):
     if observed != {"train": train, "dev": dev}:
         raise ValueError("Source groups do not match the frozen split")
     return rows
+
+
+def box_support_map(path, shape):
+    """Rasterize the LDPolypVideo pixel-corner annotations."""
+    count, *coordinates = map(int, Path(path).read_text().split())
+    if count < 1 or len(coordinates) != 4 * count:
+        raise ValueError(f"Expected a positive public box annotation: {path}")
+    height, width = shape
+    support = np.zeros(shape, dtype=bool)
+    for x0, y0, x1, y1 in np.asarray(coordinates).reshape(-1, 4):
+        if not (0 <= x0 < width and x0 <= x1 <= width
+                and 0 <= y0 < height and y0 <= y1 <= height):
+            raise ValueError(f"Box outside the image: {path}")
+        support[y0:min(y1 + 1, height), x0:min(x1 + 1, width)] = True
+    return support
+
+
+def box_point_loss(logits, targets):
+    """Train a foreground peak to outrank the strongest outside distractor."""
+    inside, outside = targets.bool().unbind(dim=1)
+    foreground, background = logits.unbind(dim=1)
+    outside_losses = (F.softplus(foreground) + F.softplus(-background)).masked_fill(~outside, 0)
+    outside_mean = outside_losses.sum(dim=(1, 2)) / outside.sum(dim=(1, 2)).clamp_min(1)
+    return (foreground_peak_loss(foreground, inside, outside) + outside_mean).mean()
 
 
 def background_crop(rgb, truth, rng):
@@ -107,6 +136,10 @@ def examples(rows, seed, *, full_frames=False, include_empty=False):
         path = Path(row["image"])
         with Image.open(path) as image:
             rgb = image.convert("RGB")
+        if "box_annotation" in row:
+            support = box_support_map(row["box_annotation"], (rgb.height, rgb.width))
+            yield path, rgb, support, row["split"], True, None
+            continue
         truth = load_binary_mask(row["mask"])
         present = bool(truth.any())
         if truth.shape != (rgb.height, rgb.width) or (
@@ -133,24 +166,55 @@ def capture_features(predictor, rows, directory, device, batch_size, seed, *,
         mean = images.new_tensor([0.485, 0.456, 0.406])[None, :, None, None]
         std = images.new_tensor([0.229, 0.224, 0.225])[None, :, None, None]
         with torch.inference_mode():
-            encoded = early_image_feature(
-                predictor.forward_image((images - mean) / std), channels,
-                feature_grid=feature_grid)
-            encoded = encoded.to(device="cpu", dtype=torch.float16).numpy()
+            backbone = predictor.forward_image((images - mean) / std)
+            if channels == 352 and feature_grid == "fine":
+                # Cache native FPN levels before expanding them to the fine grid.
+                encoded = tuple(level.to(device="cpu", dtype=torch.float16).numpy()
+                                for level in backbone["backbone_fpn"])
+            elif channels == 352 and feature_grid == "middle":
+                fine_and_middle = early_image_feature(backbone, 96)
+                deep = backbone["backbone_fpn"][-1]
+                height, width = fine_and_middle.shape[-2:]
+                deep_height, deep_width = deep.shape[-2:]
+                if height % deep_height or width % deep_width:
+                    deep = F.interpolate(deep, size=(height, width), mode="area")
+                # Integer-factor area upsampling repeats the native deep values.
+                encoded = tuple(level.to(device="cpu", dtype=torch.float16).numpy()
+                                for level in (fine_and_middle, deep))
+            else:
+                fused = early_image_feature(backbone, channels, feature_grid=feature_grid)
+                encoded = (fused.to(device="cpu", dtype=torch.float16).numpy(),)
+        size = encoded[0].shape[-2:]
         if features is None:
-            features = np.memmap(directory / "features.bin", mode="w+", dtype=np.float16,
-                                 shape=(capacity, *encoded.shape[1:]))
-            grid = encoded.shape[-2:]
-            masks = (np.empty((capacity, 2, *grid), dtype=np.float16) if learned_points
-                     else np.empty((capacity, *grid), dtype=np.uint8))
+            cache_bytes = capacity * sum(level[0].nbytes for level in encoded)
+            available_bytes = shutil.disk_usage(directory).free
+            if cache_bytes > available_bytes:
+                gib = 1024 ** 3
+                raise OSError(
+                    f"FGPI feature cache needs {cache_bytes / gib:.2f} GiB at {directory}, "
+                    f"with {available_bytes / gib:.2f} GiB available"
+                )
+            print(f"FGPI feature cache: {cache_bytes / 1024 ** 3:.2f} GiB", flush=True)
+            features = tuple(
+                np.memmap(directory / f"features_{index}.bin", mode="w+", dtype=level.dtype,
+                          shape=(capacity, *level.shape[1:]))
+                for index, level in enumerate(encoded))
+            masks = (np.empty((capacity, 2, *size), dtype=np.float16) if learned_points
+                     else np.empty((capacity, *size), dtype=np.uint8))
         start = len(metadata)
-        features[start:start + len(batches)] = encoded
-        size = encoded.shape[-2:]
+        for cache, level in zip(features, encoded, strict=True):
+            cache[start:start + len(batches)] = level
         for offset, (_, rgb, truth, split, present, image_path, mask_path) in enumerate(batches):
             if learned_points:
-                targets = point_heatmap_targets(truth, visible_field_mask(np.asarray(rgb)))
-                target = F.interpolate(torch.from_numpy(targets)[None],
-                                       size=size, mode="nearest-exact")[0]
+                visible = visible_field_mask(np.asarray(rgb))
+                if present and mask_path is None:
+                    targets = torch.from_numpy(np.stack((truth, visible & ~truth))).float()[None]
+                    target = F.adaptive_max_pool2d(targets, size)[0]
+                    target[1].masked_fill_(target[0].bool(), 0)
+                else:
+                    targets = point_heatmap_targets(truth, visible)
+                    target = F.interpolate(torch.from_numpy(targets)[None],
+                                           size=size, mode="nearest-exact")[0]
             else:
                 target = F.interpolate(torch.from_numpy(truth).float()[None, None],
                                        size=size, mode="nearest-exact")[0, 0]
@@ -175,16 +239,29 @@ def capture_features(predictor, rows, directory, device, batch_size, seed, *,
             flush()
     if batches:
         flush()
-    features.flush()
-    return features, masks, metadata
+    for cache in features:
+        cache.flush()
+    return (features if len(features) > 1 else features[0]), masks, metadata
 
 
-def batches(features, masks, metadata, indices, batch_size, device):
+def batches(features, masks, metadata, indices, batch_size, device, *, include_ids=False):
     for start in range(0, len(indices), batch_size):
         ids = indices[start:start + batch_size]
-        yield (torch.from_numpy(features[ids]).to(device=device, dtype=torch.float32),
-               torch.from_numpy(masks[ids]).to(device=device, dtype=torch.float32),
-               torch.tensor([metadata[i][1] for i in ids], device=device, dtype=torch.float32))
+        if isinstance(features, tuple) and len(features) == 3:
+            levels = [torch.from_numpy(level[ids]).to(device=device, dtype=torch.float32)
+                      for level in features]
+            encoded = early_image_feature({"backbone_fpn": levels}, 352, feature_grid="fine")
+        elif isinstance(features, tuple):
+            fine_and_middle, deep = (torch.from_numpy(level[ids]).to(device=device, dtype=torch.float32)
+                                     for level in features)
+            deep = F.interpolate(deep, size=fine_and_middle.shape[-2:], mode="nearest")
+            encoded = torch.cat((fine_and_middle, deep), dim=1)
+        else:
+            encoded = torch.from_numpy(features[ids]).to(device=device, dtype=torch.float32)
+        batch = (encoded,
+                 torch.from_numpy(masks[ids]).to(device=device, dtype=torch.float32),
+                 torch.tensor([metadata[i][1] for i in ids], device=device, dtype=torch.float32))
+        yield (*batch, ids) if include_ids else batch
 
 
 @torch.no_grad()
@@ -451,7 +528,7 @@ def capture_decoded_quality(predictor, head, metadata, gate):
     for a useful abstention threshold.
     """
     fgpi = FGPI(FGPIConfig(gate.positives, gate.negatives))
-    descriptors, targets = [], []
+    descriptors, targets, viable = [], [], []
     # Keep the one-frame staging directory off the experiment volume. The
     # feature cache remains on the requested output drive, while this short
     # lived symlink avoids Drive filesystem quota and sync limitations.
@@ -466,15 +543,17 @@ def capture_decoded_quality(predictor, head, metadata, gate):
                     if descriptor is None:
                         raise RuntimeError("Heatmap quality capture returned no descriptor")
                     descriptors.append(descriptor[0].cpu())
+                    has_candidate = mask is not None and bool(mask.any())
+                    viable.append(has_candidate)
                     targets.append(
                         decoded_mask_dice(mask, load_binary_mask(mask_path))
-                        if mask is not None and mask_path is not None else 0.0
+                        if has_candidate and mask_path is not None else 0.0
                     )
             finally:
                 image.unlink()
             if i % 64 == 0 or i == len(metadata):
                 print(f"Decoded FGPI examples {i}/{len(metadata)}", flush=True)
-    return descriptors, np.asarray(targets, dtype=np.float32), np.ones(len(targets), dtype=bool)
+    return descriptors, np.asarray(targets, dtype=np.float32), np.asarray(viable, dtype=bool)
 
 
 def fit_candidate_quality(head, capture, train_indices, dev_indices, dev_present,
@@ -732,6 +811,9 @@ def calibrate(head, features, masks, indices, present, probabilities, objectness
 def train(args):
     if args.output.exists():
         raise FileExistsError(args.output)
+    learning_rate = getattr(args, "learning_rate", 0.002)
+    if not np.isfinite(learning_rate) or learning_rate <= 0:
+        raise ValueError("Learning rate must be positive and finite")
     device = resolve_device(args.device)
     torch.set_num_threads(4)
     torch.manual_seed(args.seed)
@@ -745,6 +827,7 @@ def train(args):
     feature_grid = getattr(args, "feature_grid", "middle")
     if feature_grid != "middle" and not multiscale:
         raise ValueError("--feature-grid fine requires --multiscale")
+    quality_only = getattr(args, "quality_only", False)
     if args.initialize_from is not None:
         initial_checkpoint = file_sha256(args.initialize_from)
         initial_head, initial_gate, _ = load_acquisition_checkpoint(
@@ -752,11 +835,15 @@ def train(args):
             lean_source_revision=revision, device="cpu", initialize_training=True)
         if initial_head.in_channels != channels:
             raise ValueError("The initialization checkpoint must use the requested FGPI scales")
-        if getattr(initial_head, "feature_grid", "middle") != feature_grid:
-            raise ValueError("The initialization checkpoint must use the requested FGPI feature grid")
+        initial_feature_grid = getattr(initial_head, "feature_grid", "middle")
+        if initial_feature_grid != feature_grid:
+            if quality_only or not getattr(initial_head, "learned_points", False):
+                raise ValueError("Changing the FGPI feature grid requires refitting the point head")
+            # The convolution weights are grid-independent. Refit both the
+            # heatmaps and their quality calibration at the new resolution.
+            initial_head.feature_grid = feature_grid
         if continuous_only and getattr(initial_head, "learned_points", False):
             raise ValueError("A learned-point checkpoint requires candidate quality calibration")
-    quality_only = getattr(args, "quality_only", False)
     if quality_only and (
             initial_checkpoint is None or not isinstance(initial_gate, CandidateQualityGate)):
         raise ValueError("--quality-only requires a learned-point --initialize-from checkpoint")
@@ -780,6 +867,7 @@ def train(args):
             base_url=args.wandb_base_url,
             config={
                 "epochs": args.epochs, "batch_size": args.batch_size,
+                "learning_rate": learning_rate,
                 "encoder_batch_size": args.encoder_batch_size, "seed": args.seed,
                 "multiscale": args.multiscale, "feature_channels": channels,
                 "feature_grid": feature_grid,
@@ -803,6 +891,8 @@ def train(args):
     else:
         head = initial_head.requires_grad_(not quality_only)
     learned_points = getattr(head, "learned_points", False)
+    if any("box_annotation" in row for row in rows) and (not learned_points or quality_only):
+        raise ValueError("Box supervision requires training the multiscale point head")
     if quality_only:
         head.to(device).eval()
         train_quality_only(args, predictor, head, initial_gate, rows, device, rng, run,
@@ -824,19 +914,33 @@ def train(args):
         train_indices = np.array([i for i, item in enumerate(metadata) if item[0] == "train"])
         dev_indices = np.array([i for i, item in enumerate(metadata) if item[0] == "dev"])
         dev_present = np.array([metadata[i][1] for i in dev_indices])
+        weak_train = np.array([present and mask is None for _, present, _, mask in metadata])
         head.to(device)
-        optimizer = torch.optim.AdamW(head.parameters(), lr=0.002)
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, args.epochs, eta_min=0.0002)
+        optimizer = torch.optim.AdamW(head.parameters(), lr=learning_rate)
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, args.epochs, eta_min=learning_rate * 0.1)
         best_score, best_state, history = -float("inf"), None, []
         for epoch in range(1, args.epochs + 1):
             head.train()
             losses = []
-            for encoded, truth, presence in batches(
-                    features, masks, metadata, rng.permutation(train_indices), args.batch_size, device):
+            for encoded, truth, presence, ids in batches(
+                    features, masks, metadata, rng.permutation(train_indices), args.batch_size, device,
+                    include_ids=True):
                 optimizer.zero_grad(set_to_none=True)
                 output = head(encoded)
                 if "point_logits" in output:
-                    loss = point_heatmap_loss(output["point_logits"], truth)
+                    logits = output["point_logits"]
+                    weak = weak_train[ids]
+                    if not weak.any():
+                        loss = point_heatmap_loss(logits, truth, objectness=presence)
+                    else:
+                        strong_ids = np.flatnonzero(~weak).tolist()
+                        weak_ids = np.flatnonzero(weak).tolist()
+                        loss = len(weak_ids) * box_point_loss(logits[weak_ids], truth[weak_ids])
+                        if strong_ids:
+                            loss = loss + len(strong_ids) * point_heatmap_loss(
+                                logits[strong_ids], truth[strong_ids], objectness=presence[strong_ids])
+                        loss = loss / len(ids)
                 else:
                     loss = acquisition_loss(output, truth, objectness=presence)
                 loss.backward()
@@ -876,9 +980,12 @@ def train(args):
             settings = (initial_gate if initial_checkpoint is not None else
                         CandidateQualityGate(
                             0.5, variable_point_counts=variable_point_counts))
-            capture = capture_decoded_quality(predictor, head, metadata, settings)
+            quality_metadata = [item for item, weak in zip(metadata, weak_train, strict=True) if not weak]
+            quality_train = np.array([i for i, item in enumerate(quality_metadata) if item[0] == "train"])
+            quality_dev = np.array([i for i, item in enumerate(quality_metadata) if item[0] == "dev"])
+            capture = capture_decoded_quality(predictor, head, quality_metadata, settings)
             gate, metrics, trials, quality_history = fit_candidate_quality(
-                head, capture, train_indices, dev_indices, dev_present, args, device, rng, run,
+                head, capture, quality_train, quality_dev, dev_present, args, device, rng, run,
                 settings, start_step=args.epochs)
         elif not continuous_only:
             probabilities, objectness = dev_predictions(
@@ -898,12 +1005,14 @@ def train(args):
         "negative_examples": negative_examples,
         "continuous_only": gate is None,
         "early_fpn_channels": [32, 64, 256] if channels == 352 else [32],
+        "feature_grid": feature_grid,
         "split_sha256": file_sha256(args.split_file),
         "manifest_sha256": file_sha256(args.manifest),
         "trainer_source_sha256": file_sha256(Path(__file__)),
         "acquisition_source_sha256": file_sha256(Path(__file__).resolve().parents[1]
                                                  / "modeling/modules/fgpi/acquisition_head.py"),
         "seed": args.seed, "selected_epoch": max(history, key=lambda r: r["selection_score"])["epoch"],
+        "learning_rate": learning_rate,
         "counts": {split: {"positive_images": counts[split, True],
                            **{source: negative_sources[split][source] for source in used_sources}}
                    for split in ("train", "dev")},
@@ -913,9 +1022,12 @@ def train(args):
         provenance["kvasir_manifest_sha256"] = provenance["manifest_sha256"]
     if initial_checkpoint is not None:
         provenance["initial_checkpoint_sha256"] = initial_checkpoint
+        provenance["initial_feature_grid"] = initial_feature_grid
     if learned_points:
         provenance["quality_target"] = DECODED_DICE_TARGET
         provenance["quality_input"] = HEATMAP_QUALITY_INPUT
+        if weak_train.any():
+            provenance["positive_box_training_examples"] = int(weak_train.sum())
         provenance["selected_quality_epoch"] = min(
             quality_history, key=lambda row: row["dev_quality_smooth_l1"])["quality_epoch"]
     torch.save(acquisition_checkpoint(head.cpu(), gate, provenance), args.output / "fgpi_acquisition.pt")
@@ -952,10 +1064,13 @@ def main():
     parser.add_argument("--variable-point-counts", action="store_true",
                         help="Allow sparse heatmaps to emit fewer useful negatives and positives")
     parser.add_argument("--initialize-from", type=Path,
-                        help="Continue training an FGPI head from the same backbone")
+                        help="Continue training an FGPI head from the same backbone. A change "
+                             "of feature grid requires refitting the point head and quality.")
     parser.add_argument("--quality-only", action="store_true",
                         help="Freeze FGPI point generation and fit only candidate quality")
     parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--learning-rate", type=float, default=0.002,
+                        help="Peak learning rate for heatmap training")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--encoder-batch-size", type=int, default=2)
     parser.add_argument("--future-horizon", type=int, default=2,

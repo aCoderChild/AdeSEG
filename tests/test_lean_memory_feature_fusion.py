@@ -7,6 +7,7 @@ import torch
 from modeling.memory.memory_feature_fusion import (
     EarlyFeatureMemoryFusion, MemoryFeatureFusionConfig, implementation_sha256,
 )
+from modeling.memory.meganet import MEGANet, MEGANetConfig
 from modeling.inference.memory_fusion_runtime import route_memory_feature_fusion
 
 
@@ -219,6 +220,38 @@ def test_zero_residual_identity_and_no_mutation():
     assert torch.equal(out, memory)
     assert torch.equal(before, memory)
     assert out.dtype == memory.dtype and out.shape == memory.shape
+
+
+def test_meganet_aligns_decoder_mask_to_native_memory_grid():
+    """The native-memory adapter accepts Lean-SAM2 high-resolution logits."""
+    torch.manual_seed(20261208)
+    model = MEGANet(MEGANetConfig()).eval()
+    with torch.no_grad():
+        model.output_projection.weight.fill_(0.02)
+    early = [torch.randn(1, 32, 16, 16),
+             torch.randn(1, 64, 8, 8),
+             torch.randn(1, 256, 4, 4)]
+    native = torch.randn(1, 64, 2, 2)
+    # Lean-SAM2 supplies decoder-resolution masks; this used to reach EGA
+    # without resizing and failed on the elementwise mask operations.
+    high_res_mask = torch.randn(1, 1, 16, 16)
+    out = model(early, native, high_res_mask, torch.ones(1))
+    assert out.shape == native.shape
+    assert out.dtype == native.dtype
+    assert torch.isfinite(out).all()
+
+
+def test_meganet_preserves_native_memory_when_object_is_absent():
+    torch.manual_seed(20261208)
+    model = MEGANet(MEGANetConfig()).eval()
+    with torch.no_grad():
+        model.output_projection.weight.fill_(0.02)
+    early = [torch.randn(1, 32, 8, 8),
+             torch.randn(1, 64, 4, 4),
+             torch.randn(1, 256, 2, 2)]
+    native = torch.randn(1, 64, 2, 2)
+    out = model(early, native, torch.randn(1, 1, 8, 8), torch.zeros(1))
+    assert torch.equal(out, native)
 
 
 def test_native_precision_and_continuous_presence_conditioning():

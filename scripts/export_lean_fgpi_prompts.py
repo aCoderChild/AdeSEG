@@ -22,6 +22,7 @@ import torch
 import torch.nn.functional as F
 
 from modeling.device import resolve_device
+from modeling.prompts.seed_ranking import SeedRanker, detector_mask_containment
 from modeling.modules.fgpi import FGPI, FGPIConfig
 from modeling.modules.fgpi.acquisition_head import (
     CandidateQualityGate, early_image_feature, load_acquisition_checkpoint, visible_field_mask,
@@ -35,13 +36,14 @@ from scripts.export_yolo_detections import (
 from scripts.run_lean_memory_fusion_ablation import file_sha256, require_digest
 
 
-PROTOCOL = "adeseg_lean_acquisition_fgpi_frozen_initial_mask_v21"
+PROTOCOL = "adeseg_lean_acquisition_fgpi_frozen_initial_mask_v22"
 HEATMAP_PROMPT_MODE = "heatmap_points_with_optional_yolo_box"
 FGPI_CONFIRMATION_IOU = 0.20
 FGPI_STRONG_CONFIRMATION_IOU = 0.40
 PROMPT_MODE_ORDER = ("combined", "box_only", "box_free")
 PROMPT_STATUS_RANK = {
     "admitted": 3,
+    "admitted_immediately": 3,
     "confirms_previous": 3,
     "box_provisional_confirmed": 3,
     "confirmation_pending": 2,
@@ -153,17 +155,6 @@ def learned_admission_weight(objectness, scores, predicted_iou, calibration):
     return 1 / (1 + math.exp(-max(-60.0, min(60.0, logit))))
 
 
-def detector_mask_containment(mask, box):
-    """Fraction of foreground pixels whose centers fall inside the detector box."""
-    height, width = mask.shape
-    x0, y0, x1, y1 = box
-    if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
-        raise ValueError("YOLO box does not fit the candidate mask geometry")
-    y, x = np.nonzero(mask)
-    return float(((x0 <= x + 0.5) & (x + 0.5 < x1)
-                  & (y0 <= y + 0.5) & (y + 0.5 < y1)).mean())
-
-
 def mask_iou(first, second):
     """Return binary IoU between decoded seed candidates."""
     if first.shape != second.shape or first.ndim != 2 or second.ndim != 2:
@@ -176,7 +167,14 @@ def admission_policy(decoder_iou_threshold=None, calibration=None, *, gate=None,
                      min_yolo_containment=None, quality_target=None,
                      quality_threshold=None, prefer_confirmed_quality=False,
                      confirm_with_detector=False, single_frame_confirmation=False,
-                     require_box_fgpi_support=False, unified_prompts=False):
+                     require_box_fgpi_support=False, unified_prompts=False,
+                     immediate_seed_confidence=None):
+    if immediate_seed_confidence is not None and (
+            not isinstance(gate, CandidateQualityGate)
+            or not 0 < immediate_seed_confidence <= 1
+            or unified_prompts or require_box_fgpi_support or single_frame_confirmation
+            or confirm_with_detector or min_yolo_containment is not None):
+        raise ValueError("Immediate seed confidence requires independent learned prompt admission")
     if unified_prompts and (not isinstance(gate, CandidateQualityGate)
                             or single_frame_confirmation):
         raise ValueError("Unified prompts require learned heatmaps and one decode per frame")
@@ -210,6 +208,10 @@ def admission_policy(decoder_iou_threshold=None, calibration=None, *, gate=None,
         if unified_prompts:
             policy["unified_prompts"] = True
             policy["point_budgets"] = [gate.positives, gate.negatives]
+        else:
+            policy["temporal_confirmation"] = "same_prompt_mode"
+        if immediate_seed_confidence is not None:
+            policy["immediate_seed_confidence"] = immediate_seed_confidence
         return policy
     if prefer_confirmed_quality:
         raise ValueError("Confirmed-quality selection requires a learned-point FGPI checkpoint")
@@ -239,7 +241,8 @@ def admission_policy(decoder_iou_threshold=None, calibration=None, *, gate=None,
 
 def candidate_rejection_reason(quality, containment, policy):
     minimum = policy["min_yolo_containment"]
-    if minimum is not None and containment is not None and containment < minimum:
+    if ("immediate_seed_confidence" not in policy and minimum is not None
+            and containment is not None and containment < minimum):
         return "candidate_outside_yolo_box"
     if quality < policy["quality_threshold"]:
         return "candidate_quality_below_threshold"
@@ -250,7 +253,8 @@ def box_candidate_evidence(predicted_iou, containment, policy, *, fgpi_support=N
     if predicted_iou is None or not math.isfinite(predicted_iou) or containment is None:
         raise ValueError("Box-only admission requires decoder IoU and box containment")
     quality = min(1.0, max(0.0, predicted_iou))
-    if containment < policy["min_yolo_containment"]:
+    if ("immediate_seed_confidence" not in policy
+            and containment < policy["min_yolo_containment"]):
         return quality, "candidate_outside_yolo_box"
     if "box_fgpi_support_threshold" in policy:
         if fgpi_support is None or not 0 <= fgpi_support <= 1:
@@ -281,6 +285,16 @@ def confirmation_status(overlap, reason, policy, *, anchor_overlap=None,
     return "confirmation_pending"
 
 
+def confirmation_predecessor(mode, policy, mode_history, shared_history):
+    """Use only matching prompt history for independently decoded candidates."""
+    confirmation = policy.get("temporal_confirmation")
+    if confirmation == "same_prompt_mode":
+        return mode_history.get(mode, (None, None))
+    if confirmation == "per_prompt_mode":
+        return mode_history.get(mode, shared_history)
+    return shared_history
+
+
 def compare_provisional_box(attempt, provisional, previous_attempt):
     return (provisional is not None
             and previous_attempt is not None
@@ -292,6 +306,8 @@ def compare_provisional_box(attempt, provisional, previous_attempt):
 
 
 def provisional_box_status(attempt, status, policy):
+    if "immediate_seed_confidence" in policy:
+        return status
     if attempt["prompt_mode"] != "box_only" or status in ("admitted", "confirms_previous"):
         return status
     reason = attempt.get("status_reason")
@@ -306,7 +322,31 @@ def provisional_box_status(attempt, status, policy):
     return status
 
 
-def select_prompt_attempt(attempts, pending, policy):
+def seed_confidence(attempt):
+    """Combine evidence from the prompt inputs that actually decoded this mask."""
+    confidence = min(attempt["decoder_predicted_iou"], attempt["admission_weight"])
+    mode = attempt["prompt_mode"]
+    if mode == "box_only":
+        confidence = min(confidence, attempt["detector_confidence"])
+    if mode in ("combined", "box_only"):
+        confidence = min(confidence, attempt["detector_mask_containment"])
+    return confidence
+
+
+def accepts_immediately(attempt, reason, policy):
+    threshold = policy.get("immediate_seed_confidence")
+    return threshold is not None and reason is None and seed_confidence(attempt) >= threshold
+
+
+def confirmed_seed(attempt, previous, policy):
+    if attempt["status"] in ("admitted_immediately", "box_provisional_confirmed"):
+        return attempt
+    if attempt["status"] in ("admitted", "confirms_previous") and previous is not None:
+        return previous if select_previous_candidate(attempt, previous, policy) else attempt
+    return None
+
+
+def select_prompt_attempt(attempts, pending, policy, *, pending_by_mode=None):
     """Rank by temporal status, then by the decoded mask's predicted IoU."""
     def decoder_iou(attempt):
         value = attempt.get("decoder_predicted_iou")
@@ -314,10 +354,17 @@ def select_prompt_attempt(attempts, pending, policy):
 
     def rank(attempt):
         status = attempt["status"]
-        seed = (pending if status in ("admitted", "confirms_previous")
-                and select_previous_candidate(attempt, pending, policy) else attempt)
-        return (PROMPT_STATUS_RANK.get(status, 0), status == "deferred",
-                decoder_iou(seed), status in ("admitted", "box_provisional_confirmed"))
+        previous = (pending if pending_by_mode is None
+                    else pending_by_mode.get(attempt["prompt_mode"]))
+        seed = confirmed_seed(attempt, previous, policy) or attempt
+        status_rank = PROMPT_STATUS_RANK.get(status, 0)
+        if "immediate_seed_confidence" in policy:
+            confidence = seed_confidence(seed) if "admission_weight" in seed else -1.0
+            return status_rank, confidence, decoder_iou(seed), status == "admitted_immediately"
+        score = seed.get("seed_ranking_score") if status_rank == 3 else None
+        return (status_rank, status == "deferred",
+                decoder_iou(seed) if score is None else score,
+                status in ("admitted", "box_provisional_confirmed"))
 
     return max(attempts, key=rank)
 
@@ -540,6 +587,8 @@ def learned_attempt(result, attempt, head, policy, previous, anchor, *, provisio
         reason = candidate_rejection_reason(quality, containment, policy)
         attempt["point_proposal_quality"] = quality
     attempt.update(admission_weight=quality, detector_mask_containment=containment)
+    if accepts_immediately(attempt, reason, policy):
+        return dict(attempt, status="admitted_immediately")
     if reason is not None:
         attempt["status_reason"] = reason
     overlap = anchor_overlap = None
@@ -554,7 +603,8 @@ def learned_attempt(result, attempt, head, policy, previous, anchor, *, provisio
         overlap, reason, policy, anchor_overlap=anchor_overlap, mode=mode,
         pending_mode=previous[3]["prompt_mode"] if previous is not None else None)
     provisional = provisional_box[1] if provisional_box else None
-    if compare_provisional_box(attempt, provisional, previous_attempt):
+    if ("immediate_seed_confidence" not in policy
+            and compare_provisional_box(attempt, provisional, previous_attempt)):
         attempt["provisional_box_iou"] = mask_iou(provisional_box[0], mask)
     attempt["status"] = provisional_box_status(attempt, status, policy)
     return attempt
@@ -567,7 +617,7 @@ def produce_sequence(predictor, frames, detections, output, *,
                      min_yolo_containment=None, quality_threshold=None,
                      prefer_confirmed_quality=False, confirm_with_detector=False,
                      single_frame_confirmation=False, require_box_fgpi_support=False,
-                     unified_prompts=False):
+                     unified_prompts=False, seed_ranker=None, immediate_seed_confidence=None):
     """Scan image-only frames and admit only a stable decoded seed candidate."""
     if acquisition_head is None or acquisition_gate is None:
         raise ValueError("Learned FGPI requires a head and point selection settings")
@@ -577,6 +627,9 @@ def produce_sequence(predictor, frames, detections, output, *,
         raise ValueError("GT-bearing manifest cannot enter Lean prompt generation")
     fgpi = FGPI(FGPIConfig(positive_points=positives, negative_points=negatives))
     learned_points = isinstance(acquisition_gate, CandidateQualityGate)
+    if seed_ranker is not None and (
+            not learned_points or unified_prompts or immediate_seed_confidence is not None):
+        raise ValueError("Seed ranking requires independent learned FGPI prompt alternatives")
     if learned_points and (
             (positives, negatives) != (acquisition_gate.positives, acquisition_gate.negatives)
             or not restrict_visible_field):
@@ -594,11 +647,13 @@ def produce_sequence(predictor, frames, detections, output, *,
         prefer_confirmed_quality=prefer_confirmed_quality,
         confirm_with_detector=confirm_with_detector,
         single_frame_confirmation=single_frame_confirmation,
-        require_box_fgpi_support=require_box_fgpi_support, unified_prompts=unified_prompts)
+        require_box_fgpi_support=require_box_fgpi_support, unified_prompts=unified_prompts,
+        immediate_seed_confidence=immediate_seed_confidence)
     threshold = policy["quality_threshold" if learned_points else "evidence_threshold"]
     detector_stopped = False
     pending_candidate = None
     confirmation_anchor = None
+    mode_history = {}
     provisional_box = None
     previous_box_candidate = None
     selected_candidate = None
@@ -627,17 +682,41 @@ def produce_sequence(predictor, frames, detections, output, *,
                     results = decode_frame_alternatives(
                         predictor, staged_image, fgpi, acquisition_head, acquisition_gate,
                         detector=selected, **({"unified": True} if unified_prompts else {}))
-                    frame_attempts = [
-                        learned_attempt(candidate, context, acquisition_head, policy,
-                                        pending_candidate, confirmation_anchor,
-                                        provisional_box=provisional_box,
-                                        previous_attempt=previous_attempt)
-                        for candidate in results
-                    ]
+                    point_prompt = next(
+                        (candidate[0] for candidate in results
+                         if candidate[0] is not None and candidate[0]["mode"] == "box_free"), None)
+                    frame_attempts = []
+                    predecessors = {}
+                    for candidate in results:
+                        candidate_prompt = candidate[0]
+                        mode = candidate_prompt["mode"] if candidate_prompt is not None else None
+                        previous, anchor = confirmation_predecessor(
+                            mode, policy, mode_history, (pending_candidate, confirmation_anchor))
+                        predecessors[mode] = previous
+                        recorded = learned_attempt(
+                            candidate, context, acquisition_head, policy, previous, anchor,
+                            provisional_box=provisional_box, previous_attempt=previous_attempt)
+                        if seed_ranker is not None and recorded.get("decoded_mask_fraction"):
+                            recorded["seed_ranking_score"] = seed_ranker.score(
+                                candidate[3], candidate[4], selected, point_prompt, mode)
+                        frame_attempts.append(recorded)
                     attempt = select_prompt_attempt(
-                        frame_attempts, pending_candidate[3] if pending_candidate else None, policy)
+                        frame_attempts, None, policy, pending_by_mode={
+                            mode: candidate[3] if candidate is not None else None
+                            for mode, candidate in predecessors.items()
+                        })
                     result = next(candidate for candidate, recorded in zip(results, frame_attempts)
                                   if recorded is attempt)
+                    if policy.get("temporal_confirmation") is not None:
+                        mode_history = {
+                            recorded["prompt_mode"]: (
+                                (candidate[0], candidate[3], frame, recorded),
+                                predecessors[recorded["prompt_mode"]]
+                                if recorded["status"] == "confirmation_pending" else None,
+                            )
+                            for candidate, recorded in zip(results, frame_attempts, strict=True)
+                            if "admission_weight" in recorded and "status_reason" not in recorded
+                        }
                     box_candidate = next(
                         ((candidate[0], candidate[3], frame, recorded)
                          for candidate, recorded in zip(results, frame_attempts)
@@ -669,15 +748,12 @@ def produce_sequence(predictor, frames, detections, output, *,
                                prompt_mode=prompt["mode"] if prompt is not None else None)
             attempts.append(attempt)
             if learned_points:
-                if attempt["status"] == "box_provisional_confirmed":
-                    selected_candidate = (prompt, mask, frame, attempt)
-                    break
-                if (attempt["status"] in ("confirms_previous", "admitted")
-                        and pending_candidate is not None):
-                    selected_candidate = (
-                        pending_candidate if select_previous_candidate(
-                            attempt, pending_candidate[3], policy)
-                        else (prompt, mask, frame, attempt))
+                previous = predecessors[attempt["prompt_mode"]]
+                earlier = previous[3] if previous is not None else None
+                confirmed = confirmed_seed(attempt, earlier, policy)
+                if confirmed is not None:
+                    selected_candidate = (previous if confirmed is earlier
+                                          else (prompt, mask, frame, attempt))
                     break
                 confirmed = select_same_frame_candidate(attempt, pair, policy)
                 if confirmed is not None:
@@ -706,7 +782,7 @@ def produce_sequence(predictor, frames, detections, output, *,
                 continue
 
             if learned_points:
-                confirmation_anchor = (pending_candidate
+                confirmation_anchor = (predecessors[attempt["prompt_mode"]]
                                        if attempt["status"] == "confirmation_pending" else None)
                 pending_candidate = ((prompt, mask, frame, attempt)
                                      if "status_reason" not in attempt else None)
@@ -788,7 +864,8 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
                         quality_threshold=None, prefer_confirmed_quality=False,
                         variable_point_counts=False, confirm_with_detector=False,
                         single_frame_confirmation=False, require_box_fgpi_support=False,
-                        unified_prompts=False):
+                        unified_prompts=False, seed_ranking_checkpoint=None,
+                        immediate_seed_confidence=None):
     from scripts.run_author_baseline import build_author_predictor, source_identity
     device = resolve_device(device)
     manifest = Path(manifest).resolve(strict=True)
@@ -834,6 +911,17 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
     acquisition_head, acquisition_gate, acquisition_provenance = load_acquisition_checkpoint(
         acquisition_checkpoint, backbone_sha256=backbone_sha256,
         lean_source_revision=revision, device=device)
+    acquisition_sha256 = file_sha256(acquisition_checkpoint)
+    seed_ranker = None
+    if seed_ranking_checkpoint is not None:
+        if (not isinstance(acquisition_gate, CandidateQualityGate) or unified_prompts
+                or immediate_seed_confidence is not None):
+            raise ValueError("Seed ranking requires independent learned FGPI prompt alternatives")
+        seed_ranker = SeedRanker.load(seed_ranking_checkpoint,
+                                      acquisition_sha256=acquisition_sha256,
+                                      backbone_sha256=backbone_sha256,
+                                      detector_sha256=detector_sha256)
+        policy_ranker_sha256 = file_sha256(seed_ranking_checkpoint)
     if variable_point_counts:
         if not isinstance(acquisition_gate, CandidateQualityGate):
             raise ValueError("Variable point counts require learned heatmaps")
@@ -846,7 +934,8 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
                               confirm_with_detector=confirm_with_detector,
                               single_frame_confirmation=single_frame_confirmation,
                               require_box_fgpi_support=require_box_fgpi_support,
-                              unified_prompts=unified_prompts)
+                              unified_prompts=unified_prompts,
+                              immediate_seed_confidence=immediate_seed_confidence)
     if isinstance(acquisition_gate, CandidateQualityGate) and (
             (positives, negatives) != (acquisition_gate.positives, acquisition_gate.negatives)
             or not restrict_visible_field):
@@ -899,7 +988,8 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
                 confirm_with_detector=confirm_with_detector,
                 single_frame_confirmation=single_frame_confirmation,
                 require_box_fgpi_support=require_box_fgpi_support,
-                unified_prompts=unified_prompts)
+                unified_prompts=unified_prompts, seed_ranker=seed_ranker,
+                immediate_seed_confidence=immediate_seed_confidence)
         finally:
             del predictor
         diagnostics[name] = diagnostic
@@ -934,7 +1024,8 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
         "producer_source_sha256": file_sha256(Path(__file__).resolve()),
         "mode": (HEATMAP_PROMPT_MODE if isinstance(acquisition_gate, CandidateQualityGate)
                  else "box_free"), "split": split,
-        "soft_acquisition": policy,
+        "soft_acquisition": (dict(policy, seed_ranking_sha256=policy_ranker_sha256)
+                             if seed_ranker is not None else policy),
         "admission_calibration": admission_calibration,
         "image_only_manifest_sha256": file_sha256(manifest),
         "detections_sha256": (
@@ -943,7 +1034,7 @@ def export_lean_prompts(manifest, detections, detector_checkpoint,
             detection_receipt["metadata_sha256"]
             if detection_receipt is not None else None),
         "detector_checkpoint_sha256": detector_sha256,
-        "acquisition_checkpoint_sha256": file_sha256(acquisition_checkpoint),
+        "acquisition_checkpoint_sha256": acquisition_sha256,
         "acquisition_provenance": acquisition_provenance,
         "lean_checkpoint_sha256": backbone_sha256,
         "lean_source_revision": revision,
@@ -994,6 +1085,8 @@ def main(argv=None):
                    help="Minimum fraction of a learned FGPI mask inside a same-frame YOLO box")
     p.add_argument("--quality-threshold", type=float,
                    help="Override the learned FGPI admission threshold")
+    p.add_argument("--immediate-seed-confidence", type=float,
+                   help="Admit strong independent seeds without temporal confirmation")
     p.add_argument("--prefer-confirmed-quality", action="store_true",
                    help="Keep the higher-quality candidate after adjacent confirmation")
     p.add_argument("--confirm-with-detector", action="store_true",
@@ -1002,6 +1095,8 @@ def main(argv=None):
                    help="Allow agreement between eligible standalone point and box masks")
     p.add_argument("--unified-prompts", action="store_true",
                    help="Decode all available point and box inputs together in one native call")
+    p.add_argument("--seed-ranking-checkpoint", type=Path,
+                   help="Frozen learned ranker for admissible independent prompt candidates")
     p.add_argument("--require-box-fgpi-support", action="store_true",
                    help="Require the same-frame FGPI score to support box-only admission")
     p.add_argument("--unrestricted-points", action="store_true",
@@ -1018,12 +1113,14 @@ def main(argv=None):
         decoder_iou_threshold=a.decoder_iou_threshold,
         admission_calibration=a.admission_calibration,
         min_yolo_containment=a.min_yolo_containment,
+        immediate_seed_confidence=a.immediate_seed_confidence,
         quality_threshold=a.quality_threshold,
         prefer_confirmed_quality=a.prefer_confirmed_quality,
         confirm_with_detector=a.confirm_with_detector,
         single_frame_confirmation=a.single_frame_confirmation,
         require_box_fgpi_support=a.require_box_fgpi_support,
         unified_prompts=a.unified_prompts,
+        seed_ranking_checkpoint=a.seed_ranking_checkpoint,
         restrict_visible_field=not a.unrestricted_points,
         acquisition_checkpoint=a.acquisition_checkpoint)
     print(json.dumps({

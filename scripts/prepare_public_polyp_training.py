@@ -15,8 +15,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from datasets.video import load_manifest
 from modeling.prompts.replay import file_sha256
 from scripts.kvasir_memory_experiment import duplicate_components, image_signature
+
+
+POLYPGEN_EVAL_SEQUENCES = tuple(
+    f"seq{index}" for index in range(2, 24) if index != 7
+)
 
 
 def stable_split(key: str) -> str:
@@ -34,8 +40,55 @@ def jsonl(path: Path, rows: list[dict]) -> None:
                     encoding="utf8")
 
 
+def collect_polypgen_eval_images(polypgen_root: Path, eval_manifest: Path,
+                                ) -> tuple[list[Path], str, list[str]]:
+    """Collect exactly the held-out 21-sequence image population.
+
+    The audit is image-only. Sequence 1 and sequence 7 may exist in a larger
+    local PolypGen checkout, but they are deliberately excluded from this
+    protocol and are never used as public training inputs.
+    """
+    root = polypgen_root.resolve(strict=True)
+    # The frozen benchmark uses the legacy manifest label "dev".
+    videos = load_manifest(eval_manifest, "dev", require_masks=False, require_contiguous=True)
+    if videos.keys() != set(POLYPGEN_EVAL_SEQUENCES):
+        raise ValueError("PolypGen image manifest does not match the fixed evaluation sequences")
+    images: list[Path] = []
+    audit_rows = []
+    missing = []
+    for sequence in POLYPGEN_EVAL_SEQUENCES:
+        image_dir = root / sequence / "images"
+        files = list(image_dir.glob("*.jpg"))
+        if not files:
+            missing.append(sequence)
+            continue
+        if any(not path.stem.isdecimal() for path in files):
+            raise ValueError(f"Non-numeric PolypGen frame name in {image_dir}")
+        files.sort(key=lambda path: int(path.stem))
+        discovered = [(int(path.stem), path.resolve(strict=True)) for path in files]
+        expected = [(frame.frame_index, frame.image_path.resolve(strict=True))
+                    for frame in videos[sequence]]
+        if discovered != expected or discovered[0][0] != 0:
+            raise ValueError(f"PolypGen frames do not match the evaluation manifest in {sequence}")
+        for frame_index, path in enumerate(files):
+            digest = file_sha256(path)
+            images.append(path)
+            audit_rows.append({"video_id": sequence, "frame_index": frame_index,
+                               "image": str(path), "image_sha256": digest})
+    if missing:
+        raise ValueError(
+            "PolypGen audit input is missing required evaluation sequences: "
+            + ", ".join(missing))
+    digest = hashlib.sha256(json.dumps(
+        audit_rows, sort_keys=True, separators=(",", ":")
+    ).encode("utf8")).hexdigest()
+    extra = sorted(path.name for path in root.iterdir()
+                   if path.is_dir() and path.name not in POLYPGEN_EVAL_SEQUENCES)
+    return images, digest, extra
+
+
 def prepare(kvasir_root: Path, cvc_root: Path, hyperkvasir_root: Path,
-            polypgen_root: Path | None, output: Path) -> dict:
+            polypgen_root: Path, output: Path, *, eval_manifest: Path) -> dict:
     kvasir_root = kvasir_root.resolve(strict=True)
     cvc_root = cvc_root.resolve(strict=True)
     output = output.resolve()
@@ -51,12 +104,9 @@ def prepare(kvasir_root: Path, cvc_root: Path, hyperkvasir_root: Path,
                        for image in (hyperkvasir_root / category).glob("*.jpg"))
     if not negatives or len({p.parent.name for p in negatives}) != 2:
         raise ValueError("Supply HyperKvasir cecum and retroflex-rectum JPEGs")
-    polypgen_images = []
-    if polypgen_root is not None:
-        polypgen_root = polypgen_root.resolve(strict=True)
-        polypgen_images = sorted(polypgen_root.glob("*/images/*.jpg"))
-        if not polypgen_images:
-            raise ValueError("PolypGen overlap-audit directory has no images")
+    polypgen_images, polypgen_audit_sha256, excluded_polypgen_sequences = (
+        collect_polypgen_eval_images(polypgen_root, eval_manifest)
+    )
 
     metadata_path = cvc_root / "metadata.csv"
     if not metadata_path.is_file():
@@ -199,10 +249,13 @@ def prepare(kvasir_root: Path, cvc_root: Path, hyperkvasir_root: Path,
         "causal_rows": len(causal_images), "causal_prompt_rows": len(prompt_rows),
         "hyperkvasir_images": len(negatives),
         "polypgen_images_audited": len(polypgen_images),
+        "polypgen_eval_sequences": list(POLYPGEN_EVAL_SEQUENCES),
+        "polypgen_audit_sha256": polypgen_audit_sha256,
+        "polypgen_eval_image_manifest_sha256": file_sha256(eval_manifest),
+        "polypgen_excluded_sequence_dirs": excluded_polypgen_sequences,
         "excluded_still_images": sum(component in excluded_stills for component in components),
         "excluded_cvc_sequences": sorted(excluded_cvc, key=int),
-        "overlap_audit": ("decoded SHA-256 or 64-bit dHash Hamming distance <= 2"
-                           if polypgen_images else "not run; no PolypGen data supplied"),
+        "overlap_audit": "decoded SHA-256 or 64-bit dHash Hamming distance <= 2",
         "evaluation_scope": "Public Kvasir-SEG, CVC-ClinicDB, and HyperKvasir only; PolypGen excluded",
         "cvc_temporal_reindex": "global frame_id sorted within sequence, then 0-based",
         "training_prompt_origin": "CVC first-frame ground-truth masks",
@@ -218,12 +271,15 @@ def main(argv=None):
     parser.add_argument("--kvasir-root", type=Path, required=True)
     parser.add_argument("--cvc-root", type=Path, required=True)
     parser.add_argument("--hyperkvasir-root", type=Path, required=True)
-    parser.add_argument("--polypgen-root", type=Path,
-                        help="Optional held-out images for an overlap audit only")
+    parser.add_argument("--polypgen-root", type=Path, required=True,
+                        help="Image-only root containing the fixed 21-sequence evaluation set")
+    parser.add_argument("--polypgen-eval-manifest", type=Path, required=True,
+                        help="Canonical image-only manifest for the overlap audit")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     print(json.dumps(prepare(args.kvasir_root, args.cvc_root, args.hyperkvasir_root,
-                             args.polypgen_root, args.output), indent=2))
+                             args.polypgen_root, args.output,
+                             eval_manifest=args.polypgen_eval_manifest), indent=2))
 
 
 if __name__ == "__main__":

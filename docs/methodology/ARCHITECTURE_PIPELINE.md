@@ -1,111 +1,158 @@
 # AdeSEG automatic video segmentation pipeline
 
-This diagram follows the completed December 5 causal FGPI runs on PolypGen
-and the development cohort. The runs use the pinned Lean-SAM2 Hiera-B+
-backbone with the dense image encoder during propagation.
+## Current Chapter 3 pipeline
+
+Multiscale CAPG (FGPI) points and a YOLO box supply independent inputs during
+automatic initialization. Lean-SAM2 replays the accepted seed mask and
+propagates forward using native memory attention and mask decoding. CAMU
+enriches the native memory features written during propagation.
+
+For the Chapter 3 configuration, supply the CAMU checkpoint and replay the
+frozen automatic mask with `--automatic-mask-reprompt` in
+`python -m scripts.evaluate_lean_fusion_video infer`.
 
 ```mermaid
 flowchart TD
-    subgraph Init["1. Automatic initialization"]
-        I["Image-only frames in sequence order"] --> E0["Frozen Lean-SAM2 image encoder and FPN"]
-        I --> Y["YOLO box detector"]
-        E0 --> F0["Multiscale FGPI positive and negative points"]
-        F0 --> P["Point-only candidate"]
-        Y --> B["Box-only candidate"]
-        F0 --> C["Points plus box candidate"]
-        Y --> C
-        P --> D0["Native prompt encoder and mask decoder<br/>Isolated state for each available candidate"]
-        B --> D0
-        C --> D0
-        D0 --> A["Rank decoded masks and confirm admission"]
-        Y --> A
-        A --> S["Freeze one automatic mask and its availability frame"]
-        S --> M0["Replay frozen mask into native conditioning memory"]
+    I["Sequence frames in order"] --> P["Multiscale CAPG points and optional YOLO box"]
+    P --> S["Decode, admit and freeze an automatic seed mask"]
+    S --> M["Lean-SAM2 temporal memory"]
+    F["Current frame features"] --> D["Native memory attention and mask decoder"]
+    M --> D
+    D --> W["Native memory encoder"]
+    W --> C["CAMU memory feature fusion"]
+    F --> C
+    C -->|Next frame| M
+    S --> O["Exported masks"]
+    D --> O
+    O --> E["Offline scoring across the full timeline"]
+    G["Reference masks"] --> E
+```
+
+On the matched 21-sequence PolypGen comparison, disabling recovery raised
+full-timeline mean Dice from 0.65592 to 0.66172 and reduced polyp-present mean
+Dice from 0.61384 to 0.59954. Both runs initialized 20 sequences. This
+comparison used the recovery-off setting before the branch was removed.
+[Run summary](../../runs/chapter3_recovery_off_7Nhl50/summary.json)
+
+## Historical learned recovery pipeline
+
+This diagram follows multistage FGPI point prompting and the shared linear
+quality scorer in `polypgen21_yolo_shared_linear` and its matched CVC and
+LDPolyp development runs. Their frozen acquisition receipts use the previous
+frame's ranked winner for temporal confirmation. The current exporter also
+keeps each eligible prompt type's preceding candidate, allowing a point-only
+proposal to confirm even when the previous frame ranked a box first.
+
+```mermaid
+flowchart TD
+    subgraph Init["Automatic acquisition until a seed is confirmed"]
+        I["Image-only frames in sequence order"] --> E0["Frozen Hiera-B+ image encoder and FPN"]
+        I --> Y["YOLOv8n box"]
+        E0 --> F0["Multiscale FGPI<br/>32-, 64-, 256-channel FPN maps to foreground and background points"]
+        F0 --> P["Build point-only, box-only and joint proposals when available"]
+        Y --> P
+        P --> D0["Native prompt encoder and mask decoder<br/>Isolated state per proposal"]
+        D0 --> A{"Decoded seed passes quality and temporal checks?"}
+        A -->|No| Scan["Advance to the next image, if available"]
+        Scan -->|Next frame| I
+        A -->|Yes| S["Freeze mask and availability frame"]
+        S --> M0["Replay mask as native conditioning"]
     end
 
-    subgraph Track["2. Forward propagation at frame t with causal FGPI writeback"]
-        It["Current image"] --> E["Frozen dense image encoder and FPN"]
-        H["Lean-SAM2 temporal memory from earlier frames"] --> R["Native memory selection and attention"]
+    subgraph Track["Causal propagation at frame t"]
+        It["Current image"] --> E["Frozen Hiera-B+ image encoder and FPN"]
+        H["Retained memory from earlier frames"] --> R["Native memory attention"]
         E --> R
-        R --> D["Native mask decoder"]
-        D --> N["Propagated mask, presence logit, object pointer"]
-        E --> F["Current-frame multiscale FGPI points and quality"]
-        N --> G{"Qualified points missing from propagated mask?"}
-        F --> G
-        G -->|Yes| Dc["Native prompt encoder and decoder<br/>Current image features and no-memory embedding"]
-        E --> Dc
-        Dc --> V{"Decoder quality, point support,<br/>presence and temporal confirmation pass?"}
-        N --> V
-        prev["Previous emitted mask and pending candidate"] --> V
-        V -->|Yes| T["Use candidate mask, presence logit and pointer"]
-        V -->|No| K["Keep propagated outputs"]
-        G -->|No| K
-        T --> O["Selected current-frame outputs"]
-        K --> O
-        O --> W["Native memory encoder<br/>Current image features, mask and presence"]
+        R --> N["Native propagated mask, presence and pointer"]
+        E --> F["Multiscale FGPI points and quality"]
+        F --> C["Decode point candidates with native SAM heads<br/>One memory-conditioned decode and one image-only decode"]
+        R --> C
+        E --> C
+        N --> V["Expected Dice gain over native<br/>Learned presence and shared mask-quality scores"]
+        F --> V
+        C --> V
+        X["Empty option when native mask has foreground"] --> V
+        Ht["Previous frame's empty vote"] --> O
+        V --> O["Select native, point correction or empty<br/>Gain margin and two-frame confirmation for empty"]
+        O --> W["Native memory encoder<br/>Current image features, selected mask and presence"]
         E --> W
-        W --> Fm["Three-scale residual memory fusion"]
-        E --> Fm
-        O -->|Mask and presence| Fm
-        Fm --> M["Store current memory features and positions"]
-        O -->|Object pointer| M
-        M -->|Read on subsequent frames| H
+        W --> M["Store current memory features and positions"]
+        O -->|Selected object pointer| M
+        M -->|For the next frame| H
     end
 
     M0 --> H
-    M0 --> S0["Save conditioning prediction when available"]
-    O --> PNG["Save thresholded prediction and run receipt"]
-    S0 --> Sc["Offline scoring on full source timeline"]
-    PNG --> Sc
+    M0 --> Png["Saved predictions at and after availability"]
+    O --> Png
+    Png --> Sc["Offline full-timeline scoring"]
+    Scan -->|Sequence ends without a seed| Sc
     GT["Reference masks"] --> Sc
 ```
 
-- **Initialization.** FGPI and YOLO generate independent inputs to the same
-  native prompt encoder. The evaluated configuration decodes the available
-  point-only, box-only and combined proposals independently, then ranks and
-  confirms candidates using their decoded outputs and image-derived evidence.
-  Confirmation can make a frozen mask available after its source frame. The
-  runner withholds saved predictions until that availability frame. PolypGen
-  initialized 21 of 21 sequences, with 18 box-only and three point-only
-  masks selected. The optional `--unified-prompts` path selects prompt inputs
-  before a single decode and was disabled in these runs.
-- **Frozen mask replay.** The receipts record `mask_reprompt` and
-  `automatic_tamp_anchor_source: null`. The frozen mask enters native
-  conditioning. Native Lean-SAM2 manages memory on subsequent reads. The
-  explicit project hook for seeding TAMP from the frozen mask belongs to
-  `direct_prompt`. The receipt's `initialization_only` field covers frozen
-  prompt replay. YOLO stops at initialization and FGPI can still prompt a
-  recovery candidate later.
-- **Point features.** The 352-channel FGPI checkpoint uses the 32-, 64-
-  and 256-channel FPN maps aligned to the middle grid. The head projects
-  the three maps and predicts positive and negative heatmaps for diverse
-  point selection in the visible image field.
-- **Recovery and writeback.** A separate point decode runs when a qualified
-  proposal has weak support in the native temporal prediction. Acceptance uses
-  candidate presence, decoder confidence, positive-point coverage and overlap
-  with the previous emitted mask or consecutive candidates. In `memory`
-  mode the candidate replaces the current mask, presence and pointer before
-  native memory encoding. The correction re-encodes only the current frame.
-  Older entries remain subject to Lean-SAM2's native retention policy.
-- **Memory features.** On later frames, fusion applies a bounded learned
-  residual to the native memory encoder's 64-channel feature map using all
-  three FPN levels, selected mask logits and presence. Conditioning memory
-  uses the native path. The adapter preserves memory grid geometry and
-  positional encodings. Native attention may retain different tokens once
-  the features change.
-- **Scoring.** The image-only manifest drives inference. The scorer reads
-  reference masks after predictions are saved and scores frames without a
-  prediction as empty. Detector training-set independence requires separate
-  provenance from the inference receipt.
+- **Multistage FGPI point generation.** The frozen encoder provides three FPN
+  maps with 32, 64 and 256 channels. FGPI aligns them on the middle grid,
+  projects each stage to 32 channels with a 1x1 convolution, and concatenates
+  the projections. A convolutional head predicts foreground and background
+  heatmaps. FGPI selects spatially separated points from these maps and sends
+  them to the native prompt encoder during acquisition and recovery. The point
+  generator takes only FPN features and the visible-field mask. YOLO supplies
+  a separate box input during acquisition.
+- **Acquisition.** FGPI and YOLO supply independent image-derived inputs.
+  The exporter decodes available point-only, box-only and joint candidates
+  in isolated states and ranks them using candidate-specific decoder
+  outputs. Confirmation can delay the availability of the frozen seed.
+  The scorer treats missing predictions as empty, including every frame
+  when acquisition fails.
+- **Learned recovery.** The native prediction is the default. When FGPI
+  supplies points, the learned path evaluates both prompted decodes in the
+  same frame. The scorer combines estimated presence with a shared linear
+  quality score of each mask. The quality score uses decoder IoU,
+  object-presence logit, and agreement with the foreground and background
+  points. An alternative must clear the frozen expected Dice margin of 0.44.
+  A winning empty option requires two consecutive votes. YOLO serves
+  acquisition only.
+- **Memory update.** The same selected mask, presence and object pointer
+  determine the exported prediction and current tracker state. The native
+  memory encoder receives image features, the selected mask and presence.
+  Lean-SAM2 stores the matching pointer and manages earlier entries through
+  its existing retention policy. The optional multiscale residual memory
+  fusion adapter was disabled for this run.
+- **Inference boundary.** The run receipt records
+  `labels_read_during_inference: false`. Reference masks enter the offline
+  scorer after prediction. Establishing independence of the reused YOLO
+  checkpoint from the evaluation sequences requires its training provenance.
 
-Code references for [initialization](../../scripts/export_lean_fgpi_prompts.py),
-[frozen mask replay](../../modeling/prompts/replay.py),
-[propagation and scoring](../../scripts/evaluate_lean_fusion_video.py),
-[recovery](../../modeling/inference/fgpi_recovery.py),
-[FPN alignment](../../modeling/modules/fgpi/acquisition_head.py), and
-[memory fusion](../../modeling/inference/memory_fusion_runtime.py).
+## Historical learned PolypGen runs
 
-## Development recovery ablation
+| PolypGen run | Full-timeline Dice | Present-frame Dice | Initialized | Empty-frame false alarms |
+| --- | ---: | ---: | ---: | ---: |
+| Shared linear scorer and multistage FGPI (diagram above) | 0.65225 | 0.60810 | 20/21 | 178/431 |
+| Eight-unit quality head with confirmed release | 0.62373 | 0.54097 | 18/21 | 89/431 |
+| Earlier learned recovery with the same frozen seeds | 0.63629 | 0.55823 | 18/21 | 93/431 |
+| Best verified causal reference, sparse guarded FGPI | 0.71394 | 0.69846 | 21/21 | 171/431 |
+
+- **Seed admission.** The shared linear run never confirmed a seed for seq10.
+  It scored 0.72000 on the full timeline from 18 correctly empty predictions
+  in 25 frames, with zero Dice across seven polyp-present frames. Seq6
+  initialized on a labeled-empty frame and scored 0.08149 full-timeline Dice.
+- **Correction reliability.** The shared linear run accepted 15
+  memory-conditioned FGPI corrections, two image-only corrections, and 44
+  empty writes. Ten of the 17 point corrections produced false alarms. Seq13
+  used the same seed as the stronger guarded run and fell from 0.57648 to
+  0.18466 full-timeline Dice. Its first accepted FGPI correction occurred on
+  a labeled-empty frame.
+- **Evidence for point prompts.** On four CVC development clips with matched
+  seeds, two accepted current-frame FGPI writes on one clip raised mean Dice
+  from 0.73536 to 0.76126. Dice on the frame following the second write rose
+  from 0 to 0.80761 in the matched comparison. This shows that FGPI can help
+  the temporal trajectory on these clips. The incremental effect of adding
+  the extra FPN stages remains unmeasured.
+
+[Shared linear initialization](../../runs/holdout_recovery_20261206/independent_yolo/polypgen21_yolo_shared_linear_initialization/receipt.json) ·
+[Shared linear scores](../../runs/holdout_recovery_20261206/independent_yolo/polypgen21_yolo_shared_linear_scores/scores.json) ·
+[CVC development rollout](../../runs/holdout_recovery_20261206/independent_yolo/development_shared_linear.json)
+
+## Historical development recovery ablation
 
 All four arms hold initialization and the three-scale fusion checkpoint fixed.
 Five of 16 sequences initialized. The cohort contains 96 present and 138 empty
@@ -125,7 +172,17 @@ Memory writeback adds 0.00775 full-timeline Dice over frame-only recovery
 on this cohort. These are development results with the FPN scales and
 fusion checkpoint held fixed. [Matched development run](https://wandb.ai/adenoid-hypertrophy/multi-scale/runs/6fzh1pwp)
 
-## PolypGen results
+## Earlier PolypGen recovery ablations
+
+### Historical v23 mapping
+
+The historical run reached 0.75922 full-timeline Dice with the same backbone,
+dense propagation and Lean-SAM2 memory stages. After initialization,
+YOLO-assisted recovery replaced exported masks. Memory continued to use native
+propagation predictions with learned multiscale fusion. In the writeback path
+above, accepted FGPI corrections supply both the exported mask and the state
+written to memory. The historical score compares complete systems with
+different prompting and memory policies.
 
 Both Dice columns weight sequences equally. The three causal variants use
 identical frozen initial masks, the same FGPI and fusion checkpoints and the
@@ -148,9 +205,9 @@ detector checkpoint `32a6c3acf789`.
   with seven empty-frame false alarms and zero accepted FGPI corrections.
   This sequence gives no evidence of a writeback effect because no correction
   reached the memory encoder.
-- **Comparison and attribution.** The causal result is 0.04213 short of the
-  0.75 target. Historical v23 uses post-initialization YOLO evidence to select
-  replacement output masks. Its score compares whole recovery strategies.
+- **Comparison and attribution.** Historical v23 uses post-initialization YOLO
+  evidence to select replacement output masks. Its score compares whole
+  recovery strategies.
   Isolating the contribution of multiscale points requires matched single-
   and multiscale FGPI controls with the same detector, candidate policy and
   propagation. External generalization remains untested by these runs.

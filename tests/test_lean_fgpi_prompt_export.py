@@ -22,10 +22,22 @@ from scripts.run_lean_memory_fusion_ablation import (
 from scripts.export_yolo_detections import export_detections
 from scripts.detection_provenance import verify_detection_export
 from modeling.modules.fgpi import FGPI
+from modeling.prompts.point_seed_admission import _decoder_iou, _point_support
 from modeling.modules.fgpi.acquisition_head import (
     AcquisitionGate, CandidateQualityGate, MultiScaleForegroundAcquisitionHead,
     learned_candidate, visible_field_mask,
 )
+
+
+def test_point_support_rejects_malformed_prompt_coordinates():
+    with pytest.raises(ValueError, match="finite in-bounds"):
+        _point_support(np.zeros((2, 2), dtype=bool), [[float("nan"), 0]], [1])
+
+
+def test_decoder_iou_handles_decoder_abstention():
+    assert _decoder_iou(None) is None
+    assert _decoder_iou(torch.tensor([float("nan"), 0.7])) is None
+    assert _decoder_iou(torch.tensor([0.5, 0.7])) == pytest.approx(0.7)
 
 
 def test_prompt_modes_each_decode_with_fresh_state(monkeypatch, tmp_path):
@@ -458,8 +470,9 @@ def test_alternate_prompt_attempts_and_receipt(tmp_path, monkeypatch, winning_mo
     pending, attempt = diagnostic["attempts"]
     assert calls == [False, True]
     policy = admission_policy(gate=gate, min_yolo_containment=.5)
-    _verify_prompt_mode(attempt, True, pending, policy, "seq")
-    if winning_mode is None:
+    history = {"box_free": (pending, None)}
+    _verify_prompt_mode(attempt, True, pending, policy, "seq", mode_history=history)
+    if winning_mode != "box_free":
         assert row is None
         assert diagnostic["status"] == "learned_abstain"
     else:
@@ -469,7 +482,13 @@ def test_alternate_prompt_attempts_and_receipt(tmp_path, monkeypatch, winning_mo
     recorded = {item["prompt_mode"]: item for item in
                 [attempt, *attempt["alternate_prompt_attempts"]]}
     assert recorded["combined"]["status_reason"] == "candidate_outside_yolo_box"
-    if winning_mode != "box_only":
+    if winning_mode == "box_only":
+        assert recorded["box_only"]["status"] == "candidate_pending"
+        assert "confirmation_iou" not in recorded["box_only"]
+        tampered = dict(attempt, status="admitted", confirmation_iou=1.0)
+        with pytest.raises(ValueError, match="Unexpected temporal confirmation"):
+            _verify_prompt_mode(tampered, True, pending, policy, "seq", mode_history=history)
+    else:
         assert recorded["box_only"]["status_reason"] == "candidate_outside_yolo_box"
     tampered = dict(attempt, alternate_prompt_attempts=[])
     with pytest.raises(ValueError, match="Invalid alternate prompts"):
@@ -477,7 +496,9 @@ def test_alternate_prompt_attempts_and_receipt(tmp_path, monkeypatch, winning_mo
 
 
 @pytest.mark.parametrize("combined_iou", [.7, .4])
-def test_pending_box_prompts_do_not_skip_independent_points(tmp_path, monkeypatch, combined_iou):
+@pytest.mark.parametrize("initial_point_iou", [.96, .8])
+def test_pending_box_prompts_do_not_skip_independent_points(
+        tmp_path, monkeypatch, combined_iou, initial_point_iou):
     frames, detection = video(tmp_path)
     detection = dict(detection, frame_index=0)
     box_mask = np.zeros((32, 32), dtype=bool)
@@ -486,7 +507,7 @@ def test_pending_box_prompts_do_not_skip_independent_points(tmp_path, monkeypatc
     results = iter([
         ({"mode": "combined"}, {}, .8, box_mask, combined_iou),
         ({"mode": "box_only"}, {}, None, box_mask, .95),
-        ({"mode": "box_free"}, {}, .8, point_mask, .96),
+        ({"mode": "box_free"}, {}, .8, point_mask, initial_point_iou),
         ({"mode": "box_free"}, {}, .8, point_mask, .96),
     ])
     monkeypatch.setattr("scripts.export_lean_fgpi_prompts.decode_frame_alternatives",
@@ -498,7 +519,7 @@ def test_pending_box_prompts_do_not_skip_independent_points(tmp_path, monkeypatc
         acquisition_gate=gate,
     )
     pending, admitted = diagnostic["attempts"]
-    assert pending["prompt_mode"] == "box_free"
+    assert pending["prompt_mode"] == ("box_free" if initial_point_iou > .95 else "box_only")
     assert pending["status"] == "candidate_pending"
     assert pending["alternate_prompt_attempts"][1]["status"] == "candidate_pending"
     assert admitted["status"] == "admitted"
@@ -506,14 +527,17 @@ def test_pending_box_prompts_do_not_skip_independent_points(tmp_path, monkeypatc
     assert row["direct_prompt"]["mode"] == "box_free"
     policy = admission_policy(gate=gate)
     _verify_prompt_mode(pending, True, None, policy, "seq")
+    history = {item["prompt_mode"]: (item, None)
+               for item in [pending, *pending["alternate_prompt_attempts"]]}
+    _verify_prompt_mode(admitted, False, pending, policy, "seq", mode_history=history)
     with pytest.raises(ValueError, match="Invalid alternate prompts"):
         _verify_prompt_mode(pending["alternate_prompt_attempts"][0], True, None, policy, "seq")
 
 
 @pytest.mark.parametrize(
-    "third_offset, expected", [(None, None), (1, 2), (16, None)],
+    "third_offset, expected", [(None, None), (7, 2), (16, None)],
 )
-def test_marginal_box_and_point_agreement_needs_consistent_third_frame(
+def test_point_confirmation_starts_fresh_after_box_only(
         tmp_path, monkeypatch, third_offset, expected):
     frames, detection = video(tmp_path)
     seed = np.zeros((32, 32), dtype=bool)
@@ -542,18 +566,18 @@ def test_marginal_box_and_point_agreement_needs_consistent_third_frame(
         acquisition_gate=gate,
     )
     assert [a["status"] for a in diagnostic["attempts"][:2]] == [
-        "candidate_pending", "confirmation_pending",
+        "candidate_pending", "candidate_pending",
     ]
     if expected is None:
         assert row is None
     else:
         assert (row["frame_index"], row["available_frame_index"]) == (expected, expected)
-        anchor, previous, admitted = diagnostic["attempts"]
+        _, previous, admitted = diagnostic["attempts"]
         policy = admission_policy(gate=gate)
-        _verify_learned_decision(admitted, previous, policy, "seq", anchor=anchor)
+        _verify_learned_decision(admitted, previous, policy, "seq")
         tampered = dict(admitted, confirmation_anchor_iou=0.0)
-        with pytest.raises(ValueError, match="Invalid acquisition decision"):
-            _verify_learned_decision(tampered, previous, policy, "seq", anchor=anchor)
+        with pytest.raises(ValueError, match="Unexpected temporal anchor confirmation"):
+            _verify_learned_decision(tampered, previous, policy, "seq")
 
 
 @pytest.mark.parametrize(

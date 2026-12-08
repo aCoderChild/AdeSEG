@@ -7,10 +7,9 @@ See [modeling](../modeling/README.md) for the implementation behind these comman
 `python -m scripts.evaluate_fgpi_tamp_video` runs the 21-sequence PolypGen
 cohort or a development cohort. It freezes an admitted automatic mask per
 initializable sequence from point, box and combined candidates. In the
-current runs, Lean-SAM2 replays that mask as its conditioning input.
-`--fgpi-recovery-mode` controls recovery from current-frame FGPI points
-during forward propagation. A fusion checkpoint enriches memory writes
-with FPN features. The current MPS runs use indexed spatial RoPE.
+current runs, Lean-SAM2 replays that mask as its conditioning input and
+propagates with native mask predictions. A fusion checkpoint enriches
+memory writes with FPN features. The current MPS runs use indexed spatial RoPE.
 See the [verified pipeline](../docs/methodology/ARCHITECTURE_PIPELINE.md).
 
 Pass separate image-only and scoring manifests. The full-timeline metric
@@ -52,6 +51,26 @@ partial comparison. It does not measure segmentation accuracy.
 
 The oracle-memory trainer projects teacher corrections into the bounded
 residual range by default. The raw target is available as a control.
+
+### MEGANet
+
+From the AdeSEG root, set up the separate upstream checkout:
+
+```sh
+git clone https://github.com/UARK-AICV/MEGANet.git external/MEGANet
+git -C external/MEGANet checkout --detach 8ae378def060071c3bca5a3f85f22f58dd26559e
+```
+
+Add `--meganet` to the causal trainer with chronological rollouts,
+automatic prompts, and `--dev-prompt-manifest`. The adapter calls upstream EGA
+on one stride-4 skip using current stride-4/8 features, warped previous-frame
+edges, and the warped previous prediction. The first propagated frame fills
+the temporal cache. On later frames Lean-SAM2 segments with the refined skip
+and encodes the prediction through its native memory path. Pass the trained
+adapter as the fusion checkpoint to `scripts.evaluate_lean_fusion_video infer` with the same
+initialization mode and propagation encoder, `--indexed-spatial-rope`, and
+`--causal-pointer-prefix`. The checkpoint receipt identifies the MEGANet
+revision and verifies the upstream source alongside the local adapter.
 
 ## FGPI - automatic initialization
 

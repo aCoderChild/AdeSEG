@@ -19,12 +19,12 @@ from datasets.video import load_manifest
 from scripts.evaluate_lean_fusion_video import _require_drive_output, run_inference, score_run
 from scripts.export_lean_fgpi_prompts import (
     HEATMAP_PROMPT_MODE, PROMPT_MODE_ORDER,
-    accumulate_evidence, admission_policy, box_candidate_evidence,
-    candidate_rejection_reason, compare_provisional_box, confirmation_status,
+    accepts_immediately, accumulate_evidence, admission_policy, box_candidate_evidence,
+    candidate_rejection_reason, compare_provisional_box, confirmation_predecessor,
+    confirmation_status, confirmed_seed,
     export_lean_prompts,
     learned_admission_weight, load_admission_calibration, provisional_box_status,
     select_detector_confirmed_box,
-    select_previous_candidate,
     select_prompt_attempt,
     same_frame_pair, select_same_frame_candidate,
 )
@@ -100,6 +100,12 @@ def _verify_learned_decision(attempt, pending_candidate, policy, sequence, *,
         if attempt.get("point_proposal_quality") != weight:
             raise ValueError(f"Invalid point-proposal quality for {sequence}")
         reason = candidate_rejection_reason(weight, containment, policy)
+    if accepts_immediately(attempt, reason, policy):
+        if (attempt["status"] != "admitted_immediately" or any(
+                field in attempt for field in ("status_reason", "confirmation_iou",
+                                               "confirmation_anchor_iou", "provisional_box_iou"))):
+            raise ValueError(f"Invalid immediate acquisition decision for {sequence}")
+        return None
     overlap = attempt.get("confirmation_iou")
     anchor_overlap = attempt.get("confirmation_anchor_iou")
     if (pending_candidate is not None
@@ -117,7 +123,8 @@ def _verify_learned_decision(attempt, pending_candidate, policy, sequence, *,
     expected = confirmation_status(
         overlap, reason, policy, anchor_overlap=anchor_overlap, mode=mode,
         pending_mode=pending_candidate["prompt_mode"] if pending_candidate is not None else None)
-    if compare_provisional_box(attempt, provisional_box, previous_attempt):
+    if ("immediate_seed_confidence" not in policy
+            and compare_provisional_box(attempt, provisional_box, previous_attempt)):
         provisional_iou = attempt.get("provisional_box_iou")
         if type(provisional_iou) not in (float, int) or not 0 <= provisional_iou <= 1:
             raise ValueError(f"Invalid provisional box overlap for {sequence}")
@@ -131,7 +138,7 @@ def _verify_learned_decision(attempt, pending_candidate, policy, sequence, *,
 
 def _verify_prompt_mode(attempt, has_box, pending_candidate, policy, sequence, *,
                         anchor=None, provisional_box=None,
-                        previous_attempt=None):
+                        previous_attempt=None, mode_history=None):
     alternates = attempt.get("alternate_prompt_attempts", [])
     if policy.get("unified_prompts"):
         mode = attempt["prompt_mode"]
@@ -174,8 +181,13 @@ def _verify_prompt_mode(attempt, has_box, pending_candidate, policy, sequence, *
     ordered = [by_mode[mode] for mode in PROMPT_MODE_ORDER if mode in by_mode]
     if point_mode is None:
         ordered.append(by_mode[None])
+    history = mode_history or {}
+    predecessors = {}
     for item in ordered:
-        _verify_learned_decision(item, pending_candidate, policy, sequence, anchor=anchor,
+        previous, previous_anchor = confirmation_predecessor(
+            item["prompt_mode"], policy, history, (pending_candidate, anchor))
+        predecessors[item["prompt_mode"]] = previous
+        _verify_learned_decision(item, previous, policy, sequence, anchor=previous_anchor,
                                  provisional_box=provisional_box,
                                  previous_attempt=previous_attempt)
     if "combined" in by_mode:
@@ -191,7 +203,8 @@ def _verify_prompt_mode(attempt, has_box, pending_candidate, policy, sequence, *
             and item["point_proposal_quality"] != box["box_fgpi_support"] for item in ordered):
         raise ValueError(f"Inconsistent box FGPI support for {sequence}")
     if ([item for item in ordered if item is not attempt] != alternates
-            or select_prompt_attempt(ordered, pending_candidate, policy) is not attempt):
+            or select_prompt_attempt(ordered, pending_candidate, policy,
+                                     pending_by_mode=predecessors) is not attempt):
         raise ValueError(f"Invalid alternate prompt decision for {sequence}")
     pair = same_frame_pair(ordered, policy)
     if (any("same_frame_mask_iou" in item for item in alternates)
@@ -227,7 +240,8 @@ def verify_prompts(args, manifest, videos, detections_file, revision, acquisitio
                               confirm_with_detector=getattr(args, "confirm_with_detector", False),
                               single_frame_confirmation=getattr(args, "single_frame_confirmation", False),
                               require_box_fgpi_support=getattr(args, "require_box_fgpi_support", False),
-                              unified_prompts=getattr(args, "unified_prompts", False))
+                              unified_prompts=getattr(args, "unified_prompts", False),
+                              immediate_seed_confidence=getattr(args, "immediate_seed_confidence", None))
     metadata = (detections_file.with_name(detections_file.name + ".metadata.json")
                 if detections_file is not None else None)
     if (set(receipt["per_video"]) != set(videos)
@@ -286,6 +300,7 @@ def verify_prompts(args, manifest, videos, detections_file, revision, acquisitio
         evidence_state = 0.0
         pending_candidate = None
         confirmation_anchor = None
+        mode_history = {}
         provisional_box = None
         previous_attempt = None
         previous_box_attempt = None
@@ -298,10 +313,23 @@ def verify_prompts(args, manifest, videos, detections_file, revision, acquisitio
                     or attempt["detector_confidence"] != box.get("confidence")):
                 raise ValueError(f"Invalid detector evidence for {sequence}")
             if learned_points:
+                shared_history = pending_candidate, confirmation_anchor
+                previous, _ = confirmation_predecessor(
+                    attempt["prompt_mode"], policy, mode_history, shared_history)
                 box_attempt = _verify_prompt_mode(
                     attempt, bool(box), pending_candidate, policy, sequence,
                     anchor=confirmation_anchor, provisional_box=provisional_box,
-                    previous_attempt=previous_attempt)
+                    previous_attempt=previous_attempt, mode_history=mode_history)
+                if policy.get("temporal_confirmation") is not None:
+                    mode_history = {
+                        item["prompt_mode"]: (
+                            item, confirmation_predecessor(
+                                item["prompt_mode"], policy, mode_history, shared_history)[0]
+                            if item["status"] == "confirmation_pending" else None,
+                        )
+                        for item in (attempt, *attempt.get("alternate_prompt_attempts", ()))
+                        if "admission_weight" in item and "status_reason" not in item
+                    }
                 if box:
                     provisional_box = (box_attempt if box_attempt is not None
                                        and box_attempt["status"] == "box_provisional" else None)
@@ -318,13 +346,8 @@ def verify_prompts(args, manifest, videos, detections_file, revision, acquisitio
                     evidence_state = accumulate_evidence(evidence_state, 0.0)
             elif learned_points:
                 reason = attempt.get("status_reason")
-                if decision == "box_provisional_confirmed":
-                    selected = attempt
-                elif decision in ("confirms_previous", "admitted") and pending_candidate is not None:
-                    selected = (pending_candidate if select_previous_candidate(
-                        attempt, pending_candidate, policy) else attempt)
-                confirmation_anchor = (pending_candidate
-                                       if decision == "confirmation_pending" else None)
+                selected = confirmed_seed(attempt, previous, policy)
+                confirmation_anchor = previous if decision == "confirmation_pending" else None
                 pending_candidate = attempt if reason is None else None
             else:
                 weight = attempt["admission_weight"]
@@ -446,6 +469,8 @@ def _evaluate(args, output, staging_dir):
         fusion_arm, args.fusion_checkpoint, args.fusion_sha256, args.backbone_sha256,
         args.fusion_train_manifest_sha256, "cpu", initialization_mode=initialization,
         lean_source_revision=revision, indexed_spatial_rope=indexed_spatial_rope,
+        propagation_image_encoder="dense_hiera" if args.dense_propagation_encoder else "native_lean",
+        causal_pointer_prefix=args.causal_pointer_prefix,
     )
     acquisition_digest = file_sha256(args.acquisition_checkpoint)
     detections_file = args.detections
@@ -471,6 +496,7 @@ def _evaluate(args, output, staging_dir):
         detector_model=detector_model, detector_options=detector_options,
         admission_calibration=args.admission_calibration,
         min_yolo_containment=args.min_yolo_containment,
+        immediate_seed_confidence=getattr(args, "immediate_seed_confidence", None),
         quality_threshold=args.quality_threshold,
         prefer_confirmed_quality=args.prefer_confirmed_quality,
         confirm_with_detector=args.confirm_with_detector,
@@ -484,14 +510,8 @@ def _evaluate(args, output, staging_dir):
                              acquisition_digest, gate, provenance)
     print("PROMPT COVERAGE", len(prompts), len(videos), flush=True)
 
-    arms = ({mode: mode for mode in ("off", "frame_only", "memory", "blend")}
-            if args.fgpi_recovery_mode == "compare" else
-            {"modified_tamp": args.fgpi_recovery_mode})
-    runs = {
-        arm: _propagate(args, manifest, staging_dir / arm, prompts,
-                        acquisition_digest, mode)
-        for arm, mode in arms.items()
-    }
+    arm = "modified_tamp"
+    _propagate(args, manifest, staging_dir / arm, prompts)
     results = {}
     if not args.skip_scoring:
         labeled = load_manifest(
@@ -504,8 +524,7 @@ def _evaluate(args, output, staging_dir):
         }
         if image_keys(labeled) != image_keys(videos):
             raise ValueError("Scoring manifest must refer to the same source frames")
-        for arm in arms:
-            results[arm] = _score_arm(args, staging_dir, arm, videos, prompts)
+        results[arm] = _score_arm(args, staging_dir, arm, videos, prompts)
 
     shutil.copytree(staging_dir, output)
 
@@ -521,13 +540,12 @@ def _evaluate(args, output, staging_dir):
             "fusion_checkpoint_sha256": args.fusion_sha256,
             "scoring": "full timeline with empty outputs before prompt availability",
             "arms": results,
-            "fgpi_recovery": {arm: run.get("fgpi_recovery") for arm, run in runs.items()},
         }, stream, indent=2)
         stream.write("\n")
     print("DONE", output, flush=True)
 
 
-def _propagate(args, manifest, staged_run, prompts, acquisition_digest, mode):
+def _propagate(args, manifest, staged_run, prompts):
     initialization = args.initialization_mode
     inference_options = {
         "direct_prompts": initialization == "direct_prompt",
@@ -545,33 +563,25 @@ def _propagate(args, manifest, staged_run, prompts, acquisition_digest, mode):
         indexed_spatial_rope=args.device == "mps",
         allow_missing_prompts=True,
         dense_propagation_encoder=args.dense_propagation_encoder,
+        causal_pointer_prefix=args.causal_pointer_prefix,
         gate_empty_memory_writes=args.gate_empty_memory_writes,
         gate_memory_area_jumps=args.gate_memory_area_jumps,
-        fgpi_recovery_mode=mode,
-        fgpi_recovery_checkpoint=args.acquisition_checkpoint if mode != "off" else None,
-        fgpi_recovery_variable_points=(
-            args.variable_point_counts or args.fgpi_recovery_variable_points),
         allow_temporary_output=True,
     )
     expected_prediction_arm = ["native"] if args.fusion_checkpoint is None else ["fusion"]
-    expected_recovery_source = ("native_sam2" if mode == "off"
-                                else "causal_fgpi_recovery")
     if (run["labels_read_during_inference"] or run["prediction_arms"] != expected_prediction_arm
             or run["initialization_mode"] != initialization
-            or run["propagation_mask_source"] != expected_recovery_source
+            or run["object_pointer_timeline"] != (
+                "observed_prefix" if args.causal_pointer_prefix else "full_clip")
+            or run["propagation_mask_source"] != "native_sam2"
             or run["automatic_tamp_anchor_source"] != (
                 "frozen_automatic_mask" if initialization == "direct_prompt" else None)
             or {n for n, r in run["sequences"].items() if r["status"] == "completed"}
             != prompts.keys()
-            or run.get("fgpi_recovery", {}).get("mode", "off") != mode
-            or run.get("fgpi_recovery", {}).get("acquisition_checkpoint_sha256")
-            != (acquisition_digest if mode != "off" else None)
-            or run["propagation_memory_mask_source"]
-            != ("causal_fgpi_recovery" if mode in ("memory", "blend") else "native_sam2")
+            or run["propagation_memory_mask_source"] != "native_sam2"
             or any(run["sequences"][n]["available_frame_index"] != p["available_frame_index"]
                    for n, p in prompts.items())):
         raise RuntimeError(f"Unexpected inference receipt for {staged_run.name}")
-    return run
 
 
 def _score_arm(args, staging_dir, arm, videos, prompts):
@@ -643,6 +653,12 @@ def main(argv=None):
                         help="Replay the frozen FGPI mask or its point metadata into Lean-SAM2")
     parser.add_argument("--dense-propagation-encoder", action="store_true",
                         help="Use the frozen full Hiera encoder during propagation")
+    pointer_timeline = parser.add_mutually_exclusive_group()
+    pointer_timeline.add_argument("--causal-pointer-prefix", action="store_true", default=True,
+                                  help="Use observed-prefix pointer positions (default)")
+    pointer_timeline.add_argument("--full-clip-pointer-timeline", action="store_false",
+                                  dest="causal_pointer_prefix",
+                                  help="Reproduce historical full-clip pointer normalization")
     parser.add_argument("--gate-empty-memory-writes", action="store_true",
                         help="Skip spatial memory encoding for empty propagation masks")
     parser.add_argument("--gate-memory-area-jumps", action="store_true",
@@ -670,6 +686,8 @@ def main(argv=None):
                         help="Minimum fraction of a learned FGPI mask inside a same-frame YOLO box")
     parser.add_argument("--quality-threshold", type=float,
                         help="Override the learned FGPI admission threshold")
+    parser.add_argument("--immediate-seed-confidence", type=float,
+                        help="Admit strong independent seeds without temporal confirmation")
     parser.add_argument("--prefer-confirmed-quality", action="store_true",
                         help="Keep the higher-quality candidate after adjacent confirmation")
     parser.add_argument("--confirm-with-detector", action="store_true",
@@ -680,12 +698,6 @@ def main(argv=None):
                         help="Decode all available point and box inputs together in one native call")
     parser.add_argument("--require-box-fgpi-support", action="store_true",
                         help="Require the same-frame FGPI score to support box-only admission")
-    parser.add_argument("--fgpi-recovery-mode",
-                        choices=("off", "frame_only", "memory", "blend", "compare"),
-                        default="off",
-                        help="Causally recover a failed propagated mask with current-frame FGPI points")
-    parser.add_argument("--fgpi-recovery-variable-points", action="store_true",
-                        help="Treat point budgets as maxima in recovery only")
     args = parser.parse_args(argv)
     fusion_inputs = (args.fusion_checkpoint, args.fusion_sha256,
                      args.fusion_train_manifest_sha256)
@@ -697,13 +709,6 @@ def main(argv=None):
         parser.error("YOLO evidence requires --detector-checkpoint and --detector-sha256")
     if (args.label_manifest is None) != args.skip_scoring:
         parser.error("Provide --label-manifest for scoring, or pass --skip-scoring")
-    if args.fgpi_recovery_mode == "compare" and not args.development_cohort:
-        parser.error("Use the matched recovery comparison on development sequences")
-    if args.fgpi_recovery_variable_points and args.fgpi_recovery_mode == "off":
-        parser.error("Recovery-only variable points require FGPI recovery")
-    if args.fgpi_recovery_mode != "off" and (
-            args.gate_empty_memory_writes or args.gate_memory_area_jumps):
-        parser.error("FGPI recovery requires native memory writes")
     evaluate(args)
 
 

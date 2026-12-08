@@ -61,20 +61,24 @@ def log_results_artifact(run, output_dir, names):
     artifact = wandb.Artifact(f"utility-results-{run.id}", type="experiment-results")
     for name in names:
         artifact.add_file(str(output_dir / name), name=name)
-    run.log_artifact(artifact).wait()
+    logged = run.log_artifact(artifact)
+    uploaded = not run.offline and not run.disabled
+    if uploaded:
+        logged.wait()
+    return uploaded
 
 
 def finalize_tracking(run, output_dir, summary, names):
-    """Use W&B's mapping-only summary API; confirm upload before completion."""
+    """Finalize local outputs and, when available, confirm the W&B upload."""
     output_dir = Path(output_dir)
     run.summary.update(dict(summary))
-    log_results_artifact(run, output_dir, names)
-    run.summary["wandb_artifact_upload_complete"] = True
+    uploaded = log_results_artifact(run, output_dir, names)
+    run.summary["wandb_artifact_upload_complete"] = uploaded
     (output_dir / "delivery.json").write_text(
         json.dumps(
             {
                 "completed": True,
-                "wandb_artifact_upload_complete": True,
+                "wandb_artifact_upload_complete": uploaded,
                 "run_id": run.id,
             },
             indent=2,

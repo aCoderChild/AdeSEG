@@ -14,6 +14,7 @@ import torch
 import torch.nn.functional as F
 
 from modeling.memory.memory_feature_fusion import EarlyFeatureMemoryFusion
+from modeling.memory.meganet import MEGANet
 
 
 @contextmanager
@@ -24,8 +25,8 @@ def route_memory_feature_fusion(predictor, fusion: EarlyFeatureMemoryFusion, *,
                                 input_mode: str = 'full',
                                 training: bool = False):
     """Enrich native memory during inference or during a frozen-backbone fit."""
-    if not isinstance(fusion, EarlyFeatureMemoryFusion):
-        raise TypeError('Expected the source-bound memory fusion adapter')
+    if not isinstance(fusion, (EarlyFeatureMemoryFusion, MEGANet)):
+        raise TypeError('Expected a source-bound native-memory adapter')
     if (type(identity_control) is not bool or type(include_conditioning) is not bool
             or type(training) is not bool
             or (telemetry is not None and not isinstance(telemetry, list))):

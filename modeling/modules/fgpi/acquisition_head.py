@@ -183,13 +183,36 @@ def point_heatmap_targets(truth, visible):
     return np.stack((positive, negative)).astype(np.float32)
 
 
-def point_heatmap_loss(logits, target):
+def foreground_peak_loss(logits, inside, outside):
+    """Return the foreground peak loss for each image with annotated support."""
+    has_inside = inside.flatten(1).any(dim=1)
+    has_outside = outside.flatten(1).any(dim=1)
+    inside_peak = logits.masked_fill(~inside, -torch.inf).amax(dim=(1, 2))
+    outside_peak = logits.masked_fill(~outside, -torch.inf).amax(dim=(1, 2))
+    inside_peak = torch.where(has_inside, inside_peak, 0.0)
+    positive_loss = F.softplus(-inside_peak).masked_fill(~has_inside, 0.0)
+    rank_loss = F.softplus(outside_peak - inside_peak)
+    return positive_loss + rank_loss.masked_fill(~(has_inside & has_outside), 0.0)
+
+
+def point_heatmap_loss(logits, target, *, objectness=None):
     probability = logits.sigmoid()
     intersection = (probability * target).sum(dim=(2, 3))
     mass = (probability + target).sum(dim=(2, 3))
     present = target.sum(dim=(2, 3)) > 0
     dice_loss = ((1 - 2 * intersection / mass.clamp_min(1e-6)) * present).sum()
-    return F.binary_cross_entropy_with_logits(logits, target) + dice_loss / present.sum().clamp_min(1)
+    pixel_loss = F.binary_cross_entropy_with_logits(logits, target, reduction="none")
+    mean_loss = pixel_loss.mean(dim=(2, 3))
+    # A single visible foreground peak can emit a prompt on an empty frame.
+    visible = target[:, 1] > 0
+    empty = ~present[:, 0] if objectness is None else ~objectness.bool()
+    visible_peak = pixel_loss[:, 0].masked_fill(~visible, 0).amax(dim=(1, 2))
+    foreground_loss = torch.where(
+        empty & visible.any(dim=(1, 2)), visible_peak, mean_loss[:, 0])
+    inside = target[:, 0] > 0
+    peak_loss = foreground_peak_loss(logits[:, 0], inside, visible)
+    return (torch.stack((foreground_loss, mean_loss[:, 1]), dim=1).mean()
+            + dice_loss / present.sum().clamp_min(1) + peak_loss.mean())
 
 
 def decoded_mask_dice(decoded_mask, truth_mask):
@@ -358,7 +381,7 @@ def _select_tokens(features, probability, eligible, count, *, proximity=None):
 
 @torch.no_grad()
 def learned_candidate(head, features, image_hw, *, gate, positives, negatives,
-                      eligible_mask=None):
+                      eligible_mask=None, return_positive_support=False):
     """Return box-free points and a heatmap quality descriptor for one frame."""
     if features.ndim == 4 and features.shape[0] == 1:
         features = features[0]
@@ -379,6 +402,8 @@ def learned_candidate(head, features, image_hw, *, gate, positives, negatives,
             output["quality_features"], output["point_logits"], eligible)
         positive_eligible = eligible & (
             positive_map.numpy() >= gate.positive_heatmap_threshold)
+        if return_positive_support:
+            details["positive_support_grid"] = (positive_eligible, eligible, xs, ys)
         positive = _select_tokens(tokens, positive_map, positive_eligible, positives)
         background = (eligible
                       & (negative_map.numpy() >= gate.negative_heatmap_threshold)

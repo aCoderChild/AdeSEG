@@ -67,6 +67,11 @@ class InteractiveLeanVideoSession:
     def received_frames(self):
         return tuple(frame.frame_index for frame in self._received)
 
+    def current_objectness_logit(self):
+        """Return the latest propagated frame's native presence logit for training."""
+        outputs = self._state["output_dict_per_obj"][0]["non_cond_frame_outputs"]
+        return outputs[len(self._received) - 1]["object_score_logits"]
+
     def step(self, frame=None, *, frozen_prompt=None):
         """Consume one frame and return its causal prediction or waiting state."""
         if self._closed:

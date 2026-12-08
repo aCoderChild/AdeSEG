@@ -21,6 +21,11 @@ from torch import nn
 from torch.nn import functional as F
 
 
+# Implementation used by existing checkpoints with a spatial mask gate.
+MASK_GATED_IMPLEMENTATION_SHA256 = '4746fb75ec3878c81f0de6424af0524da860d661e6bbea4e7e762ea5c3fa5a52'
+CONTEXT_POOLING_IMPLEMENTATION_SHA256 = '660c9bad7fbd9367e263bf03c62a8da33e13717d0c30cd9ffa8972402a9f6058'
+
+
 @dataclass(frozen=True)
 class MemoryFeatureFusionConfig:
     early_channels: tuple[int, ...] = (32, 64)
@@ -72,10 +77,19 @@ class EarlyFeatureMemoryFusion(nn.Module):
     # inference from a FULL checkpoint is a distribution-shift diagnostic only.
     INPUT_MODES = ('full', 'no_early', 'early0_only', 'early1_only', 'no_mask')
 
-    def __init__(self, config: MemoryFeatureFusionConfig | None = None):
+    def __init__(self, config: MemoryFeatureFusionConfig | None = None, *,
+                 spatial_mask_gate: bool = True,
+                 early_patch_sizes: tuple[int, ...] | None = None):
         super().__init__()
         self.config = config or MemoryFeatureFusionConfig()
+        self.spatial_mask_gate = spatial_mask_gate
+        self.early_patch_sizes = early_patch_sizes
         c = self.config
+        if early_patch_sizes is not None and (
+                not isinstance(early_patch_sizes, tuple)
+                or len(early_patch_sizes) != len(c.early_channels)
+                or any(type(size) is not int or size < 1 for size in early_patch_sizes)):
+            raise ValueError('Expected one positive patch size per FPN level')
         self.early_projections = nn.ModuleList([
             nn.Sequential(nn.Conv2d(ch, c.hidden_channels, 1, bias=False), nn.GELU())
             for ch in c.early_channels
@@ -94,6 +108,19 @@ class EarlyFeatureMemoryFusion(nn.Module):
         self.output_projection = nn.Conv2d(c.hidden_channels, c.memory_channels, 1)
         nn.init.zeros_(self.output_projection.weight)
         nn.init.zeros_(self.output_projection.bias)
+        if early_patch_sizes is not None:
+            for layer, size in zip(self.early_projections, early_patch_sizes):
+                if size == 1:
+                    continue
+                pooled_projection = layer[0]
+                patch_projection = nn.Conv2d(
+                    pooled_projection.in_channels, c.hidden_channels, size,
+                    stride=size, bias=False)
+                # Start from average pooling followed by the same channel
+                # projection. Training can assign each offset its own weight.
+                with torch.no_grad():
+                    patch_projection.weight.copy_(pooled_projection.weight / (size * size))
+                layer[0] = patch_projection
         self._trained_checkpoint_loaded = False
 
     def is_identity_initialized(self) -> bool:
@@ -149,13 +176,20 @@ class EarlyFeatureMemoryFusion(nn.Module):
         # original memory precision exactly on return (mixed precision safe).
         compute_type = self.output_projection.weight.dtype
         target_hw = (height, width)
-        projections = [
-            # Pool in FP32 before adapter casting to match TRAIN captures
-            # and avoid reduced-precision area-pooling roundoff asymmetry.
-            layer(F.interpolate(feat.float(), size=target_hw, mode='area')
-                  .to(dtype=compute_type))
-            for layer, feat in zip(self.early_projections, early)
-        ]
+        if self.early_patch_sizes is None:
+            # Pool in FP32 before adapter casting to match legacy captures.
+            projections = [
+                layer(F.interpolate(feat.float(), size=target_hw, mode='area')
+                      .to(dtype=compute_type))
+                for layer, feat in zip(self.early_projections, early)
+            ]
+        else:
+            projections = []
+            for layer, feature, size in zip(
+                    self.early_projections, early, self.early_patch_sizes):
+                if feature.shape[-2:] != (height * size, width * size):
+                    raise ValueError('FPN patch projection requires a grid aligned to memory')
+                projections.append(layer(feature.to(dtype=compute_type)))
         # Keep the exact channel contract in every control. Input modes are
         # chosen BEFORE training, never silently switched after checkpoint load.
         if input_mode == 'no_early':
@@ -182,11 +216,11 @@ class EarlyFeatureMemoryFusion(nn.Module):
         scale = base.detach().float().std(dim=(1, 2, 3), unbiased=False,
                                           keepdim=True).clamp_min(1e-6)
         residual = (c.max_relative_residual * scale.to(compute_type)) * torch.tanh(residual)
-        if input_mode != 'no_mask':
+        if self.spatial_mask_gate and input_mode != 'no_mask':
             # Apply the spatial weight after tanh so it also bounds saturated writes.
             residual = residual * mask
         enriched = (base + residual).to(dtype=native_memory.dtype)
-        if c.preserve_native_no_object and not self.training:
+        if c.preserve_native_no_object and (not self.spatial_mask_gate or not self.training):
             # Match Lean-SAM2's native no-object convention, which uses a
             # non-positive presence logit before adding its no-object embedding.
             present = object_score_logits.reshape(batch, 1, 1, 1) > 0
@@ -203,10 +237,18 @@ class EarlyFeatureMemoryFusion(nn.Module):
         must never read training labels during inference.
         """
         self._trained_checkpoint_loaded = False
+        allowed_sources = {implementation_sha256()}
+        if self.early_patch_sizes is None:
+            if self.spatial_mask_gate:
+                allowed_sources.add(MASK_GATED_IMPLEMENTATION_SHA256)
+            else:
+                allowed_sources.add(CONTEXT_POOLING_IMPLEMENTATION_SHA256)
         if (not isinstance(payload, dict)
                 or payload.get('format') != self.CHECKPOINT_FORMAT
                 or payload.get('config') != asdict(self.config)
-                or payload.get('implementation_sha256') != implementation_sha256()
+                or payload.get('early_patch_sizes') != self.early_patch_sizes
+                or payload.get('spatial_mask_gate', True) is not self.spatial_mask_gate
+                or payload.get('implementation_sha256') not in allowed_sources
                 or payload.get('backbone_sha256') != backbone_sha256
                 or payload.get('train_manifest_sha256') != train_manifest_sha256
                 or type(payload.get('training_steps')) is not int

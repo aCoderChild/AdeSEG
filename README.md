@@ -2,10 +2,10 @@
 
 **Research-stage automatic video polyp segmentation using SAM 2 / Lean-SAM2.**
 
-AdeSEG combines multiscale FGPI point prompts, optional YOLO boxes for
-automatic initialization, and Lean-SAM2 temporal propagation. The current
-causal experiments replay one frozen initialization mask and test FGPI
-recovery with and without writing accepted corrections into temporal memory.
+AdeSEG uses multiscale FGPI points and optional YOLO boxes to select an
+automatic initialization mask. Lean-SAM2 replays that mask and propagates
+forward. The optional CAMU adapter augments features written to temporal
+memory.
 
 See the [architecture diagram and verified runs](docs/methodology/ARCHITECTURE_PIPELINE.md)
 for the exact prompt, memory and scoring paths.

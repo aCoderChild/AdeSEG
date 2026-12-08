@@ -12,14 +12,12 @@ image-derived evidence and the candidate's own decoder outputs. It freezes
 one admitted mask and records the source and availability frames. If no
 candidate is admitted, the runner abstains for the sequence.
 
-After initialization, the causal variant can use new FGPI points from the
-current image if the temporal prediction loses point support. An accepted
-correction can update that frame's memory entry. The completed runs use
-YOLO only for initialization. [Verified architecture and results](ARCHITECTURE_PIPELINE.md)
+FGPI and YOLO supply prompts during initialization. Lean-SAM2 propagates
+the accepted seed through the sequence using temporal memory.
+[Architecture and results](ARCHITECTURE_PIPELINE.md)
 
 ## Implementation
 
 - Point heatmaps, quality head and point selection [acquisition_head.py](../../modeling/modules/fgpi/acquisition_head.py)
 - Isolated candidate decoding, admission and provenance [export_lean_fgpi_prompts.py](../../scripts/export_lean_fgpi_prompts.py)
 - Heatmap training and quality supervision [train_fgpi_acquisition.py](../../scripts/train_fgpi_acquisition.py)
-- Current-frame recovery [fgpi_recovery.py](../../modeling/inference/fgpi_recovery.py)
