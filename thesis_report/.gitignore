@@ -1,0 +1,20 @@
+# Generated LaTeX build files (the report PDFs remain visible).
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.glg
+*.glo
+*.gls
+*.ist
+*.lof
+*.log
+*.lot
+*.nlg
+*.not
+*.ntn
+*.out
+*.synctex.gz
+*.toc
+*.xdv

@@ -1,0 +1,137 @@
+\chapter{Background and Related Work}
+\label{chap:background}
+
+This chapter presents the theoretical background and related research underlying the proposed video polyp segmentation framework. It begins by introducing the transition from image-based segmentation to video segmentation, with particular attention to the visual characteristics of endoscopic videos. Prompt-guided segmentation and the architecture of SAM~2 are subsequently discussed to establish the foundation for automatic target initialization and temporal propagation.
+
+The chapter then examines efficient memory management and multiscale feature representation, two complementary research directions that motivate the proposed architecture. Finally, existing approaches to video polyp segmentation, promptable foundation models, efficient token processing, and multiscale feature aggregation are reviewed to establish the relationship between previous research and the proposed framework. Image segmentation is a fundamental computer vision task that assigns a semantic or instance-level label to each pixel in an image. In medical imaging, segmentation provides spatial information about anatomical structures and pathological regions, supporting subsequent quantitative analysis and computer-assisted examination.
+
+For binary segmentation, the objective is to distinguish foreground pixels belonging to a target from the surrounding background. Given an input image, the segmentation model produces a spatial map of logits, which is transformed into foreground probabilities through a sigmoid activation function. Applying a predefined threshold produces a binary predicted mask that approximates the reference annotation. Frame-wise segmentation processes each image independently. This approach allows predictions to rely directly on current visual evidence and prevents previous segmentation errors from being explicitly propagated. However, it does not exploit complementary information available in neighbouring frames.
+
+In contrast, memory-based video segmentation incorporates historical observations into current predictions. When the target becomes partially occluded or difficult to distinguish, information from earlier frames can provide additional context. The effectiveness of this approach depends on both the quality of the stored representations and the relevance of historical observations to the current frame.
+
+\section{Endoscopic Video}
+
+Endoscopic videos present distinctive visual characteristics that complicate conventional video segmentation. During colonoscopy, continuous camera movement changes the viewing angle, apparent lesion size, and spatial relationship between the target and surrounding tissue. Illumination variation, specular reflections, motion blur, and partial occlusion further affect the visibility of anatomical structures \citep{ali2023polypgen,ji2022vps}. These variations highlight the importance of representations at different spatial scales. Fine-grained features can capture local texture transitions and boundary information, while deeper features provide broader contextual information that helps distinguish the lesion from surrounding structures.
+
+Temporal information provides another source of complementary evidence. A polyp that is difficult to identify in one frame may be clearly visible in an earlier observation. Nevertheless, neighbouring frames often contain redundant visual information, motivating selective rather than indiscriminate retention of historical observations. Polyp segmentation aims to identify and delineate the visible region of a colorectal polyp within an endoscopic image or video frame. The output is typically represented as a binary mask, where foreground pixels correspond to the visible lesion and background pixels correspond to surrounding tissue.
+
+Accurate segmentation is particularly challenging for small or flat polyps, whose appearance may closely resemble adjacent mucosal structures \citep{ji2022vps,fan2020pranet}. Variations in lesion morphology, illumination, and image acquisition conditions introduce additional complexity. These requirements motivate the complementary use of segmentation overlap and false-alarm measurements. Overlap metrics characterize the accuracy of visible-target segmentation, whereas false alarms characterize the model's ability to suppress inappropriate foreground predictions during target absence.
+
+\section{Prompt-Guided Segmentation}
+
+Prompt-guided segmentation introduces an explicit mechanism for specifying the target of interest. Instead of relying exclusively on predefined semantic categories, a promptable segmentation model uses spatial guidance to identify the object or region that should be segmented.
+
+The Segment Anything Model (SAM) introduced a general-purpose framework for generating segmentation masks from points, bounding boxes, and mask prompts \citep{kirillov2023sam}. SAM~2 extends this formulation to video, allowing an initialized target to be propagated across successive frames through a streaming memory mechanism \citep{ravi2024sam2}. Spatial prompts provide different forms of information about the intended target. Bounding-box prompts provide an approximate spatial extent of the target. They constrain the segmentation region and can be generated automatically using object detection models such as YOLO \citep{jocher2023yolov8}. However, a bounding box may contain both the target and surrounding background structures.
+
+Mask prompts provide more detailed spatial guidance by specifying an initial target contour. In video segmentation, an initial mask can serve as a conditioning observation from which subsequent predictions are propagated. These prompt sources are complementary. A detector-supported candidate can provide an initial segmentation when a reliable bounding box is available, while point-based prompting offers an alternative initialization mechanism when detector-supported evidence is insufficient. This relationship motivates the Context-Aware Point Generation module introduced in Chapter~\ref{chap:method}. Causal video segmentation processes frames in temporal order, using the current observation and information available from previous frames.
+
+For a video sequence $\mathcal{V}=(I_0,I_1,\ldots,I_{T-1})$, the segmentation prediction at time $t$ can be expressed as
+\begin{equation}
+\widehat{M}_t = \mathbf{1}\!\left[\sigma\!\left(f(I_t,\mathcal{H}_{<t},P_{t_0})\right)>\tau\right], \qquad t\geq t_a,
+\label{eq:video-prediction}
+\end{equation}
+where $I_t$ denotes the current video frame, $\mathcal{H}_{<t}$ represents historical evidence available before time $t$, and $P_{t_0}$ denotes the initialization prompt associated with source frame $t_0$. The variable $t_a$ represents the frame at which the initialization prompt becomes available, $\sigma$ denotes the sigmoid activation function, and $\tau$ is the segmentation threshold. This formulation establishes a connection between target initialization, current-frame segmentation, and memory construction. Reliable initialization provides the foundation for subsequent propagation, while informative historical representations support segmentation when current-frame evidence becomes ambiguous.
+
+\subsection{Architecture of SAM 2}
+
+SAM~2 extends the promptable image segmentation framework of SAM through a streaming architecture designed to process video sequences \citep{ravi2024sam2}. Its main components include a hierarchical image encoder, a prompt encoder, a mask decoder, a memory attention module, a memory encoder, and a memory bank. The prompt encoder transforms spatial guidance, such as points, boxes, or masks, into representations that can be processed by the segmentation decoder. The mask decoder combines visual representations and available prompt information to generate segmentation predictions. Higher-resolution encoder features provide additional spatial information during mask reconstruction.
+
+The memory encoder subsequently constructs a mask-conditioned representation from visual features and the segmentation mask. The resulting representation is stored in the memory bank and becomes available to guide subsequent frames.
+
+Figure~\ref{fig:sam2-background} summarizes this architecture at a conceptual level. It emphasizes the information flow among the current frame, prompt pathway, memory attention, mask decoder, memory encoder, and memory bank. The diagram is a simplified representation of the interfaces relevant to this thesis rather than a reproduction of every implementation detail of SAM~2. This architecture establishes two important pathways through which hierarchical visual information can influence segmentation. First, multiscale encoder features can support current-frame target localization and mask reconstruction. Second, the representation supplied to the memory encoder determines the visual information available during subsequent temporal propagation.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=.92\linewidth]{sam2_architecture_simplified.pdf}
+\caption[Simplified architecture of SAM~2 for prompt-based video segmentation.]{Simplified architecture of SAM~2 for prompt-based video segmentation, adapted conceptually from \citep{ravi2024sam2}. The current frame is encoded and combined with an available spatial prompt and retrieved memory evidence. The predicted mask is then used to construct a mask-conditioned memory write for subsequent frames.}
+\label{fig:sam2-background}
+\end{figure}
+
+The proposed framework uses a frozen SAM~2.1 Hiera-B+ backbone and exploits these pathways through automatic point generation and context-aware feature enrichment. The existing prompt-processing, mask-decoding, and memory-encoding interfaces are retained. Temporal memory enables video segmentation models to maintain information about a target across successive observations. However, retaining every historical representation in full can introduce substantial redundancy, particularly in videos containing slowly changing or repetitive scenes.
+
+Efficient memory management therefore concerns the selection, representation, and retrieval of historical visual information. A memory-based video segmentation architecture typically performs two complementary operations: memory reading and memory writing. Historical observations contribute different forms of information. Recent frames can support continuity under gradual appearance changes, while earlier observations may preserve target characteristics that are no longer clearly visible.
+
+Two levels of memory selection are particularly relevant.
+
+\textbf{Temporal selection} determines which historical observations remain available. Consecutive frames frequently contain similar information, so selective retention can reduce redundancy while preserving complementary views of the target.
+
+\textbf{Spatial selection} determines which feature locations within a historical observation are retained. A single frame may contain both informative lesion regions and extensive background areas. Token-level selection allows these locations to be treated individually rather than retaining or discarding the entire frame as a single unit.
+
+The computational motivation for selective retention can be illustrated through the complexity of dense cross-attention \citep{vaswani2017attention}. Given $N_q$ query tokens, $N_m$ memory tokens, and a key dimension $d$, the approximate computational complexity of attention-score calculation is
+\begin{equation}
+\mathcal{O}(N_qN_md).
+\label{eq:attention-complexity}
+\end{equation}
+The corresponding attention-score matrix contains $N_q\times N_m$ elements. Reducing the number of memory tokens therefore reduces the amount of computation required for this operation.
+
+Consider a memory bank containing $K$ historical frames, each represented by $N$ spatial tokens. Without spatial selection, the total number of spatial memory tokens is $KN$. If the $j$-th historical frame contributes only $k_j$ selected spatial tokens, where $k_j\leq N$, the retained count becomes
+\begin{equation}
+N_{\mathrm{retained}}=\sum_{j=1}^{K}k_j.
+\label{eq:retained-tokens}
+\end{equation}
+Temporal condensation reduces the number of historical entries, while spatial pruning reduces the number of tokens contributed by individual entries. These mechanisms can therefore operate jointly to reduce the size of the spatial memory bank.
+
+The proposed framework adopts the spatial and temporal retention mechanisms of Lean-SAM2 \citep{ouyang2026lean}. These mechanisms provide the architectural foundation upon which multiscale feature enrichment is introduced. Hierarchical visual encoders produce feature representations at multiple spatial resolutions. Higher-resolution features preserve local structures, including edges, texture transitions, and small anatomical regions. Deeper features provide broader contextual representations that support semantic interpretation. For polyp segmentation, fine-grained spatial information is particularly relevant when the target occupies a small image region or exhibits weak boundaries. Broader contextual representations can help distinguish these local structures from surrounding mucosal folds and other visually similar regions.
+
+Combining features from different resolutions requires spatial alignment and compatible feature representations. High-resolution features can be projected onto a shared spatial grid, allowing complementary information to be incorporated into a common representation. This distinction motivates feature enrichment within the existing memory interface rather than the introduction of separate spatial memory grids for every feature scale.
+
+The proposed approach incorporates multiscale information into the backbone coarse feature representation before mask decoding and memory encoding. The resulting representation preserves the original spatial layout, maintaining compatibility with the adopted spatial and temporal retention mechanisms.
+
+\section{Literature Review}
+
+\subsection{Endoscopic Video Polyp Segmentation}
+
+Early deep-learning approaches to polyp segmentation primarily focused on individual endoscopic images. Encoder–decoder architectures became widely adopted because they combine contextual feature extraction with spatial reconstruction. PraNet introduced parallel partial decoding and reverse attention to refine polyp segmentation predictions, with particular emphasis on boundary representation \citep{fan2020pranet}. These approaches demonstrate the importance of combining local structural information with broader semantic context. The development of multicentre datasets such as PolypGen has also supported the evaluation of segmentation models across diverse endoscopic acquisition conditions \citep{ali2023polypgen}. The proposed framework combines these perspectives by introducing learned multiscale prompt generation into a general-purpose video segmentation backbone.
+
+\subsection{Prompt-Based Segmentation and SAM 2 Extensions}
+
+The Segment Anything Model established a flexible framework for prompt-based image segmentation \citep{kirillov2023sam}. Its ability to generate masks from spatial guidance has motivated applications beyond conventional natural-image segmentation. SAM~2 extended promptable segmentation to video through streaming memory, enabling information from previous observations to guide subsequent mask predictions \citep{ravi2024sam2}. MedSAM2 further applied this formulation to medical volumes and video sequences \citep{MedSAM2}. FreeVPS combines a trained image segmentation model with SAM~2 propagation, integrating current-frame polyp recognition with temporal tracking \citep{hu2025freevps}. This approach illustrates the complementary roles of task-specific visual evidence and general-purpose video propagation.
+
+Cutie introduces object-level memory reading to improve the distinction between the intended target and visually similar regions in video object segmentation \citep{cheng2024cutie}. Its design highlights the importance of target-specific information within memory-based architectures.
+
+The proposed framework follows a complementary direction by exploiting hierarchical encoder features for automatic prompt generation and feature enrichment within the SAM~2.1 architecture. MedSAM2 is included as a comparative medical segmentation baseline. Several extensions of SAM~2 investigate alternative strategies for maintaining target identity during temporal propagation. SAMURAI incorporates motion information into mask selection and memory management \citep{yang2024samurai}. Motion-aware representations provide complementary guidance when appearance information alone is insufficient to distinguish the target.
+
+These approaches emphasize different aspects of temporal tracking. SAM2Long addresses uncertainty through alternative tracking histories, while SAMURAI incorporates motion-related information into the selection of predictions and memory observations.
+
+The proposed framework instead focuses on automatic target initialization and the construction of multiscale visual representations within a single selected tracking trajectory. These approaches represent complementary architectural strategies for improving prompt-based video segmentation. Transformer-based vision architectures process images through spatial token representations. As the number of tokens increases, attention operations introduce additional computational and storage requirements. Token Merging (ToMe) reduces redundancy by combining similar token representations \citep{bolya2023tome}. Adaptive Local-then-Global Merging (ALGM) extends token-merging principles to dense semantic segmentation, accounting for the spatial requirements of pixel-level prediction \citep{norouzi2024algm}.
+
+Token merging and token pruning address redundancy through different operations. Merging combines information from multiple tokens into a smaller representation, whereas pruning selectively removes tokens. Both approaches motivate the selective allocation of computational resources to informative visual regions.
+
+In SAM~2, computational redundancy can arise during current-frame image encoding and the retrieval of historical memory. Efficient-SAM2 addresses these components through sparse window routing and sparse memory retrieval \citep{zhang2026efficientsam2}. This design demonstrates the architectural motivation for object-aware visual processing and selective memory retrieval within prompt-based video segmentation.
+
+Lean-SAM2 further investigates target-aware computation and memory management through target-anchored risk-aware routing, target-anchored memory pruning, and temporal condensation with insurance memory \citep{ouyang2026lean}. These mechanisms address spatial computation, token retention, and temporal memory organization at different stages of the video segmentation pipeline. Together, these studies establish selective visual processing and memory retention as important architectural considerations for video segmentation.
+
+The proposed framework adopts Lean-SAM2 as its retention foundation. Rather than introducing another token-reduction algorithm, it investigates the incorporation of complementary multiscale information into the representations supplied to the existing segmentation and memory-encoding mechanisms. Multiscale feature aggregation is widely used in dense visual prediction because features extracted at different encoder depths provide complementary information. Recent video polyp segmentation approaches extend multiscale representation learning to temporal modelling. CMSA-Net introduces causal multiscale aggregation with adaptive multi-source references for video polyp segmentation \citep{wang2026cmsa}. By integrating information from different feature scales and historical observations, CMSA-Net provides an architectural reference for context-aware spatio-temporal representation learning.
+
+The proposed Context-Aware Feature Enrichment module draws upon the causal multiscale aggregation principle of CMSA-Net. Rather than adopting CMSA-Net as a complete segmentation architecture, CAFE integrates multiscale contextual information into the backbone feature representation of SAM~2.1 through a residual enrichment pathway. Multiscale feature aggregation and selective memory retention therefore address complementary aspects of temporal representation. The former concerns the construction of visual features, while the latter determines which spatial and temporal observations remain available for subsequent processing.
+
+\subsection{Comparative Synthesis of Related Approaches}
+
+\begin{table}[t]
+\centering
+\caption{Related methods, their principal mechanisms, and their roles in this thesis.}
+\label{tab:related-methods}
+\renewcommand{\arraystretch}{1.18}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.17\textwidth}>{\raggedright\arraybackslash}p{0.26\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.16\textwidth}@{}}
+\toprule
+Method & Main mechanism & Role in this thesis & Evaluation status \\
+\midrule
+SAM~2.1~\citep{ravi2024sam2} & Prompt-based video segmentation with spatial and temporal memory & Base architecture and native decoding interfaces & Reference baseline \\
+Lean-SAM2~\citep{ouyang2026lean} & Selective spatial-token and temporal-memory retention & Adopted memory framework & Implemented \\
+SAMURAI~\citep{yang2024samurai} & Motion-aware mask selection and memory management & Related memory strategy & Literature comparator \\
+SAM2Long~\citep{ding2025sam2long} & Training-free memory tree with multiple tracking histories & Related long-video strategy & Literature comparator \\
+CMSA-Net~\citep{wang2026cmsa} & Causal multiscale temporal feature aggregation & Inspiration for CAFE & Reference method \\
+MedSAM2~\citep{MedSAM2} & Medical-domain prompt-based segmentation & Medical segmentation baseline & Evaluated baseline \\
+Proposed CAPG + CAFE & Context-aware point generation and multiscale feature enrichment within Lean-SAM2 & Proposed framework & Main method \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:related-methods} summarizes the methods most directly related to the proposed framework and identifies how each is used in this thesis. The comparison is methodological. The methods were developed and evaluated under different datasets and protocols, so their numerical scores are not treated as directly comparable results. SAM~2.1 provides the frozen prompt-based video segmentation architecture, while Lean-SAM2 provides the adopted selective retention mechanism. SAMURAI and SAM2Long represent alternative memory and tracking strategies from the literature. CMSA-Net motivates the causal multiscale aggregation used by CAFE, and MedSAM2 serves as the medical-domain baseline. The proposed contribution lies in combining CAPG and CAFE with the Lean-SAM2 framework to exploit hierarchical visual features during target initialization and temporal propagation.
+
+\subsection{Research Gap and Architectural Motivation}
+
+The reviewed literature establishes three complementary research directions relevant to prompt-based video polyp segmentation. First, prompt-based video segmentation provides a flexible interface for target-specific propagation. Second, efficient video segmentation approaches such as Efficient-SAM2 and Lean-SAM2 introduce mechanisms for reducing redundant visual processing and selectively retaining historical information. These methods motivate the use of spatial tokens and temporal observations as distinct units of memory management. Together, these research directions motivate the integration of multiscale feature augmentation into a prompt-based video segmentation framework with selective memory retention.
+
+The proposed architecture exploits hierarchical encoder features at two complementary stages. Context-Aware Point Generation incorporates multiscale information into automatic foreground and background prompt generation. Context-Aware Feature Enrichment incorporates multiscale contextual information into the representations used for mask decoding and memory encoding. Chapter~\ref{chap:method} presents the detailed design of the proposed framework, including its automatic initialization strategy, causal feature-enrichment mechanism, and integration with selective memory retention.

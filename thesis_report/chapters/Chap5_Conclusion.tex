@@ -1,0 +1,64 @@
+\chapter{Conclusion and Future Directions}
+\label{chap:conclusion}
+
+\section{Research Summary}
+\label{sec:conclusion-summary}
+
+Video polyp segmentation is challenging because lesion appearance, spatial scale, illumination, camera motion, and target visibility can change throughout a procedure. Prompt-based foundation models provide a strong starting point, but their performance still depends on reliable target initialization, informative visual representations, and effective temporal memory management.
+
+This thesis investigated whether multiscale feature augmentation can improve prompt-based video segmentation within an architecture that selectively retains spatial tokens and historical entries. The framework is built on a frozen SAM~2.1 Hiera-B+ checkpoint and adopts the Lean-SAM2 retention strategy~\citep{ouyang2026lean}. MedSAM2 is used as a baseline. The proposed system combines an external YOLO detector with Context-Aware Point Generation (CAPG), Context-Aware Feature Enrichment (CAFE), and selective memory retention.
+
+CAPG exploits hierarchical encoder features to provide complementary foreground and background point prompts during automatic target initialization. CAFE integrates fine-grained and contextual information before mask decoding and memory encoding. It enriches the content associated with each spatial location while preserving the native spatial memory layout. Lean-SAM2 then determines which spatial tokens and historical entries remain available for temporal propagation. The framework therefore connects three operations that are often considered separately: establishing the target, constructing its visual representation, and selectively maintaining historical information.
+
+\section{Main Contributions and Findings}
+\label{sec:conclusion-findings}
+
+The first contribution is a context-aware point-generation mechanism for automatic target initialization. Under the staged YOLO-first initialization strategy, adding CAPG increases overall Dice from $67.52\%$ to $70.06\%$, an improvement of $2.54$ percentage points. Present-frame Dice increases from $66.52\%$ to $72.20\%$, an improvement of $5.68$ points. The corresponding false-alarm count increases from $175$ for the Lean-SAM2 + YOLO control to $232$ with CAPG. These findings support hierarchical features as a complementary source of spatial guidance alongside detector localization, while showing that overlap gains should be interpreted together with background rejection.
+
+The second contribution is a context-aware feature-enrichment mechanism within the native temporal segmentation pathway. CAFE combines information from multiple encoder scales and available causal references through a residual formulation. The resulting representation is supplied to mask decoding and memory encoding without introducing additional spatial locations into the memory grid. Its recorded configuration obtains $70.07\%$ overall Dice and $67.81\%$ present-frame Dice. This result characterizes the role of multiscale feature enrichment in the adopted tracker while maintaining compatibility with selective memory retention.
+
+The third contribution is the integration of these components into a unified video polyp segmentation framework. The complete system achieves $75.92\%$ overall Dice and $73.48\%$ present-frame Dice. Compared with video MedSAM2, this corresponds to improvements of $8.54$ and $6.06$ percentage points. Compared with frame-wise MedSAM2, the improvements are $1.11$ and $1.46$ points. The proposed framework also produces 51 fewer false alarms than video MedSAM2. Frame-wise MedSAM2 produces fewer false alarms overall, showing that overlap quality and background rejection remain complementary evaluation objectives.
+
+The efficiency profile provides direct evidence for the adopted Lean-SAM2 retention mechanism. Selective retention reduces the mean memory-bank token count by $36.53\%$, from $18{,}937$ to $12{,}018$ tokens. The profile records a mean memory-attention input of $12{,}077$ tokens and a mean wall latency of $739.40$~ms per propagated frame on the profiling hardware. These measurements characterize token retention and its measured processing context. They do not establish a separate whole-system speed or peak-memory advantage for CAFE.
+
+Taken together, the findings support a representation-aware view of efficient video segmentation. Selective memory determines how much spatial and historical evidence remains available, while multiscale feature augmentation improves the information carried by that evidence. The strongest contribution of the thesis is therefore the investigation of whether richer visual representations can complement information-selective temporal memory.
+
+\section{Future Research Directions}
+\label{sec:future-work}
+
+\subsection{Adaptive Target Initialization and Recovery}
+
+The combination of detector localization and context-aware point generation provides a basis for adaptive prompting beyond the initial frame. Future work could use current-frame evidence, prediction confidence, and historical target information to decide when new point prompts should be generated during propagation. Such a mechanism could support target recovery after temporary occlusion, appearance changes, or reappearance.
+
+\subsection{Representation-Aware Memory Management}
+
+This thesis distinguishes the content of a spatial token from the decision to retain that token. Future research could integrate these operations more closely by allowing memory selection to consider contextual information, spatial relevance, and temporal diversity. This direction could investigate how informative representations support segmentation under different token-retention budgets, while preserving the token-level and history-level principles of Lean-SAM2.
+
+\subsection{Adaptive Multiscale Feature Enrichment}
+
+CAFE currently combines hierarchical features through a residual enrichment pathway. Future extensions could make the contribution of each feature scale adaptive to lesion size, boundary visibility, image quality, and temporal context. Fine-grained features may be especially useful for small lesions and detailed boundaries, whereas deeper contextual features may help when local appearance is ambiguous.
+
+\subsection{Extension to Multi-Class Endoscopic Segmentation}
+
+Although this thesis focuses on single-target polyp segmentation, the same architectural principles could be extended to multi-class endoscopic applications. One example is simultaneous segmentation of adenoid tissue and the nasopharyngeal airway in nasopharyngoscopy videos for adenoid hypertrophy grading.
+
+Such an application would require CAPG to generate class-specific spatial prompts and CAFE to represent both anatomical boundaries and relationships between structures. Selective temporal memory could maintain distinct class representations across camera motion, illumination changes, and partial visibility. This direction would extend the framework from single-target lesion segmentation toward multi-class anatomical segmentation and quantitative clinical assessment.
+
+\subsection{Broader Evaluation}
+
+Future studies should evaluate the framework on held-out patients and acquisition sites, and should report latency and peak memory under a common hardware configuration. Stratification by lesion scale, visibility, and camera motion could clarify when current-frame evidence is most valuable and when temporal context provides the greater benefit. These evaluations would test the transferability of the architectural principles beyond the current PolypGen setting.
+
+\section{Concluding Remarks}
+\label{sec:concluding-remarks}
+
+This thesis investigated how hierarchical visual representations can be used more extensively within a pretrained prompt-based video segmentation architecture. CAPG improves spatial guidance during initialization, CAFE enriches the representation used during propagation, and Lean-SAM2 supplies selective retention of spatial tokens and historical entries.
+
+The integrated framework achieves $75.92\%$ overall Dice while maintaining compatibility with the native spatial memory structure. The results support a broader principle for temporal segmentation: effective performance depends both on deciding which historical information to retain and on constructing informative representations of that information.
+
+The research problem, contribution, and findings can therefore be summarized in three statements:
+\begin{itemize}
+    \item Video polyp segmentation requires reliable target initialization, informative visual representations, and selective temporal memory.
+    \item Hierarchical visual features can be exploited at two distinct stages through CAPG and CAFE within a pretrained video segmentation architecture.
+    \item The integrated framework achieves $75.92\%$ Dice on PolypGen while retaining the token-efficient memory structure provided by Lean-SAM2.
+\end{itemize}
+

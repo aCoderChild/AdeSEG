@@ -1,0 +1,568 @@
+{
+  "checkpoint": "checkpoints/capg_heatmaps_multiscale_352_bicubic_finetuned_v1.pt",
+  "checkpoint_sha256": "9082dbc3d988fbae60c1a38b671ed73d07de80208f9936afa5c9b4d2cdd288a4",
+  "manifest_hashes": "capg_train_val_coverage_summary.json",
+  "protocol": "Compare the raw positive sigmoid heatmap and positive agreement (positive sigmoid multiplied by one minus negative sigmoid) at each eligible cell. Assign foreground and background using the original-resolution reference mask at the production visible-pixel representative of that cell. Use saved heatmaps for seq8 and the frozen CAPG head on cached features for the source images. The source recheck covers only the 11 training and two validation cases flagged by the initial screen, so these counts do not measure full-split failure rates.",
+  "seq8": {
+    "image_hw": [
+      1080,
+      1380
+    ],
+    "reference_touches_image_border": true,
+    "eligible_foreground_cells": 2475,
+    "source_nms_radius_px": 27,
+    "positive_heatmap": {
+      "foreground_peak": 0.5990333557128906,
+      "background_peak": 0.9957017302513123,
+      "foreground_mean": 0.01011660136282444,
+      "background_mean": 0.19497418403625488,
+      "eligible_background_cells_above_foreground_peak": 1241
+    },
+    "positive_agreement": {
+      "foreground_peak": 0.5024728775024414,
+      "background_peak": 0.9798834323883057,
+      "foreground_mean": 0.006349627394229174,
+      "background_mean": 0.13459303975105286,
+      "eligible_background_cells_above_foreground_peak": 952
+    },
+    "positive_clicks": {
+      "count": 5,
+      "correct": 0,
+      "diameter_px": 555.8282108709489,
+      "min_separation_px": 34.0,
+      "count_within_2nms_radii_of_first": 3
+    },
+    "negative_clicks": {
+      "count": 5,
+      "correct": 5,
+      "diameter_px": 172.8843544106869,
+      "min_separation_px": 32.64965543462902,
+      "count_within_2nms_radii_of_first": 2
+    },
+    "frame_zero_based": 2
+  },
+  "train": [
+    {
+      "image_hw": [
+        528,
+        621
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 879,
+      "source_nms_radius_px": 13,
+      "positive_heatmap": {
+        "foreground_peak": 0.9719454050064087,
+        "background_peak": 0.978178083896637,
+        "foreground_mean": 0.4502636790275574,
+        "background_mean": 0.12719838321208954,
+        "eligible_background_cells_above_foreground_peak": 2
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.9086512923240662,
+        "background_peak": 0.9644343852996826,
+        "foreground_mean": 0.40232545137405396,
+        "background_mean": 0.11574891209602356,
+        "eligible_background_cells_above_foreground_peak": 29
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 178.75122377203465,
+        "min_separation_px": 24.0,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 67.77905281132217,
+        "min_separation_px": 14.0,
+        "count_within_2nms_radii_of_first": 3
+      },
+      "image_id": "cju18kevfrojc0835bn90f1in",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        529,
+        622
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 257,
+      "source_nms_radius_px": 13,
+      "positive_heatmap": {
+        "foreground_peak": 0.9999880790710449,
+        "background_peak": 0.9998865127563477,
+        "foreground_mean": 0.833816409111023,
+        "background_mean": 0.23111334443092346,
+        "eligible_background_cells_above_foreground_peak": 0
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.9968283772468567,
+        "background_peak": 0.9984236359596252,
+        "foreground_mean": 0.7939256429672241,
+        "background_mean": 0.20435045659542084,
+        "eligible_background_cells_above_foreground_peak": 30
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 111.35977729862789,
+        "min_separation_px": 25.495097567963924,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 555.3413364769455,
+        "min_separation_px": 13.45362404707371,
+        "count_within_2nms_radii_of_first": 2
+      },
+      "image_id": "cju1egx9pvz2n0988eoy8jp23",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        1070,
+        1348
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 1608,
+      "source_nms_radius_px": 27,
+      "positive_heatmap": {
+        "foreground_peak": 0.9999475479125977,
+        "background_peak": 0.9993758797645569,
+        "foreground_mean": 0.6277748346328735,
+        "background_mean": 0.21209470927715302,
+        "eligible_background_cells_above_foreground_peak": 0
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.9791051149368286,
+        "background_peak": 0.9920511841773987,
+        "foreground_mean": 0.5303828120231628,
+        "background_mean": 0.17504021525382996,
+        "eligible_background_cells_above_foreground_peak": 49
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 378.9419480606495,
+        "min_separation_px": 33.0,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 329.5147948120084,
+        "min_separation_px": 27.018512172212592,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "image_id": "cju2ueb6j5ado0878vf5md13o",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        529,
+        622
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 275,
+      "source_nms_radius_px": 13,
+      "positive_heatmap": {
+        "foreground_peak": 0.9973689317703247,
+        "background_peak": 0.9868606925010681,
+        "foreground_mean": 0.28023603558540344,
+        "background_mean": 0.14387287199497223,
+        "eligible_background_cells_above_foreground_peak": 0
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.7855861783027649,
+        "background_peak": 0.9813311696052551,
+        "foreground_mean": 0.16796588897705078,
+        "background_mean": 0.1300000548362732,
+        "eligible_background_cells_above_foreground_peak": 552
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 134.34656675925888,
+        "min_separation_px": 15.811388300841896,
+        "count_within_2nms_radii_of_first": 3
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 111.01801655587259,
+        "min_separation_px": 15.620499351813308,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "image_id": "cju2wxv0hxs2f09884w48v8fi",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        531,
+        622
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 4135,
+      "source_nms_radius_px": 13,
+      "positive_heatmap": {
+        "foreground_peak": 0.9941089153289795,
+        "background_peak": 0.9992154836654663,
+        "foreground_mean": 0.2131803035736084,
+        "background_mean": 0.332041472196579,
+        "eligible_background_cells_above_foreground_peak": 37
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.9714141488075256,
+        "background_peak": 0.9852948188781738,
+        "foreground_mean": 0.1986841857433319,
+        "background_mean": 0.29948779940605164,
+        "eligible_background_cells_above_foreground_peak": 32
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 83.38465086573187,
+        "min_separation_px": 17.72004514666935,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 567.3182528352141,
+        "min_separation_px": 13.45362404707371,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "image_id": "cju32zhbnc1oy0801iyv1ix6p",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        528,
+        561
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 2453,
+      "source_nms_radius_px": 13,
+      "positive_heatmap": {
+        "foreground_peak": 0.9934378266334534,
+        "background_peak": 0.9987064599990845,
+        "foreground_mean": 0.25606027245521545,
+        "background_mean": 0.16848284006118774,
+        "eligible_background_cells_above_foreground_peak": 14
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.8235726952552795,
+        "background_peak": 0.9294043183326721,
+        "foreground_mean": 0.1851034313440323,
+        "background_mean": 0.13873544335365295,
+        "eligible_background_cells_above_foreground_peak": 76
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 327.2491405641885,
+        "min_separation_px": 24.698178070456937,
+        "count_within_2nms_radii_of_first": 2
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 117.37972567696688,
+        "min_separation_px": 18.384776310850235,
+        "count_within_2nms_radii_of_first": 3
+      },
+      "image_id": "cju5bmhdcafs909878qfzrqzi",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        530,
+        591
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 1006,
+      "source_nms_radius_px": 13,
+      "positive_heatmap": {
+        "foreground_peak": 0.9997428059577942,
+        "background_peak": 0.9999669790267944,
+        "foreground_mean": 0.652458131313324,
+        "background_mean": 0.3109336793422699,
+        "eligible_background_cells_above_foreground_peak": 22
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.9921384453773499,
+        "background_peak": 0.9962806701660156,
+        "foreground_mean": 0.6066229939460754,
+        "background_mean": 0.2862401008605957,
+        "eligible_background_cells_above_foreground_peak": 65
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 204.91949638821583,
+        "min_separation_px": 14.0,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 181.72781845386248,
+        "min_separation_px": 24.758836806279895,
+        "count_within_2nms_radii_of_first": 2
+      },
+      "image_id": "cju87kbcen2av0987usezo8kn",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        576,
+        720
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 555,
+      "source_nms_radius_px": 14,
+      "positive_heatmap": {
+        "foreground_peak": 0.9737276434898376,
+        "background_peak": 0.7050430178642273,
+        "foreground_mean": 0.24878863990306854,
+        "background_mean": 0.027073826640844345,
+        "eligible_background_cells_above_foreground_peak": 0
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.21029448509216309,
+        "background_peak": 0.22111940383911133,
+        "foreground_mean": 0.017992086708545685,
+        "background_mean": 0.0045334952883422375,
+        "eligible_background_cells_above_foreground_peak": 1
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 2,
+        "diameter_px": 243.79089400549807,
+        "min_separation_px": 22.0,
+        "count_within_2nms_radii_of_first": 2
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 95.2102935611481,
+        "min_separation_px": 17.804493814764857,
+        "count_within_2nms_radii_of_first": 2
+      },
+      "image_id": "cjyzjzssvd8pq0838f4nolj5l",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        288,
+        384
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 418,
+      "source_nms_radius_px": 7,
+      "positive_heatmap": {
+        "foreground_peak": 0.9990614056587219,
+        "background_peak": 0.9809616208076477,
+        "foreground_mean": 0.4824240505695343,
+        "background_mean": 0.1399063915014267,
+        "eligible_background_cells_above_foreground_peak": 0
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.9277907609939575,
+        "background_peak": 0.9782431125640869,
+        "foreground_mean": 0.3725329339504242,
+        "background_mean": 0.12807978689670563,
+        "eligible_background_cells_above_foreground_peak": 20
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 78.5175139698144,
+        "min_separation_px": 9.0,
+        "count_within_2nms_radii_of_first": 2
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 47.4236228055175,
+        "min_separation_px": 7.0710678118654755,
+        "count_within_2nms_radii_of_first": 3
+      },
+      "image_id": "cvc_209",
+      "dataset": "CVC-ClinicDB",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        288,
+        384
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 205,
+      "source_nms_radius_px": 7,
+      "positive_heatmap": {
+        "foreground_peak": 0.9999701976776123,
+        "background_peak": 0.9912444949150085,
+        "foreground_mean": 0.7634576559066772,
+        "background_mean": 0.17625533044338226,
+        "eligible_background_cells_above_foreground_peak": 0
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.9321181178092957,
+        "background_peak": 0.9541327953338623,
+        "foreground_mean": 0.614386796951294,
+        "background_mean": 0.15242695808410645,
+        "eligible_background_cells_above_foreground_peak": 8
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 117.0,
+        "min_separation_px": 12.0,
+        "count_within_2nms_radii_of_first": 2
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 331.9036004625439,
+        "min_separation_px": 7.211102550927978,
+        "count_within_2nms_radii_of_first": 2
+      },
+      "image_id": "cvc_379",
+      "dataset": "CVC-ClinicDB",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        288,
+        384
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 358,
+      "source_nms_radius_px": 7,
+      "positive_heatmap": {
+        "foreground_peak": 0.4910837411880493,
+        "background_peak": 0.6776654720306396,
+        "foreground_mean": 0.11098521947860718,
+        "background_mean": 0.04848146438598633,
+        "eligible_background_cells_above_foreground_peak": 46
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.4112277030944824,
+        "background_peak": 0.6650182604789734,
+        "foreground_mean": 0.07043921947479248,
+        "background_mean": 0.04095746576786041,
+        "eligible_background_cells_above_foreground_peak": 56
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 29.154759474226502,
+        "min_separation_px": 7.0,
+        "count_within_2nms_radii_of_first": 3
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 48.16637831516918,
+        "min_separation_px": 7.211102550927978,
+        "count_within_2nms_radii_of_first": 3
+      },
+      "image_id": "cvc_585",
+      "dataset": "CVC-ClinicDB",
+      "flagged_in_prior_audit": true
+    }
+  ],
+  "val": [
+    {
+      "image_hw": [
+        529,
+        622
+      ],
+      "reference_touches_image_border": true,
+      "eligible_foreground_cells": 3019,
+      "source_nms_radius_px": 13,
+      "positive_heatmap": {
+        "foreground_peak": 0.9929476976394653,
+        "background_peak": 0.9992830157279968,
+        "foreground_mean": 0.42075642943382263,
+        "background_mean": 0.2504836618900299,
+        "eligible_background_cells_above_foreground_peak": 42
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.9602921605110168,
+        "background_peak": 0.9823167324066162,
+        "foreground_mean": 0.3542102873325348,
+        "background_mean": 0.20645804703235626,
+        "eligible_background_cells_above_foreground_peak": 50
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 219.53815158190613,
+        "min_separation_px": 24.331050121192877,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 108.2081327812286,
+        "min_separation_px": 13.45362404707371,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "image_id": "cju7f900s2o0k08175gl1giid",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    },
+    {
+      "image_hw": [
+        546,
+        626
+      ],
+      "reference_touches_image_border": false,
+      "eligible_foreground_cells": 4494,
+      "source_nms_radius_px": 14,
+      "positive_heatmap": {
+        "foreground_peak": 0.9996849298477173,
+        "background_peak": 0.999942421913147,
+        "foreground_mean": 0.8335787653923035,
+        "background_mean": 0.12949970364570618,
+        "eligible_background_cells_above_foreground_peak": 5
+      },
+      "positive_agreement": {
+        "foreground_peak": 0.992157518863678,
+        "background_peak": 0.9972766041755676,
+        "foreground_mean": 0.7993267774581909,
+        "background_mean": 0.11431454867124557,
+        "eligible_background_cells_above_foreground_peak": 40
+      },
+      "positive_clicks": {
+        "count": 5,
+        "correct": 0,
+        "diameter_px": 56.36488268416781,
+        "min_separation_px": 15.811388300841896,
+        "count_within_2nms_radii_of_first": 3
+      },
+      "negative_clicks": {
+        "count": 5,
+        "correct": 5,
+        "diameter_px": 164.10362579784763,
+        "min_separation_px": 18.867962264113206,
+        "count_within_2nms_radii_of_first": 1
+      },
+      "image_id": "cju8b6rp0r5st0850184f79xt",
+      "dataset": "Kvasir-SEG",
+      "flagged_in_prior_audit": true
+    }
+  ]
+}

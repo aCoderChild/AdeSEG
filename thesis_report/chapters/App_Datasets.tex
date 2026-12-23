@@ -1,0 +1,92 @@
+\chapter{Training Data Suitability and Distribution Shift}
+\label{app:dataset-shift}
+
+\section{Assessing Cross-Dataset Transfer}
+
+Training data should provide the supervision required by the target task and cover relevant variation in the evaluation domain. Ben-David et al.~\citep{bendavid2010theory} distinguish differences in input distributions from differences in the relationship between images and labels. For polyp segmentation, this motivates comparing both image appearance and the masks themselves. PolypGen was designed to assess generalization across colonoscopy centres~\citep{ali2023polypgen}. External medical-imaging studies also show that acquisition sites can produce recognizable image signatures and affect model performance~\citep{zech2018variable}.
+
+Three complementary strategies are useful. First, \emph{task and label audits} check that the sources provide compatible foreground masks, negative examples, and temporal order where needed. Second, \emph{distribution comparisons} quantify differences in label prevalence, lesion size, or image features. Jensen--Shannon distance compares histograms~\citep{lin1991divergence,endres2003metric}, while maximum mean discrepancy can compare richer feature distributions, such as embeddings from a fixed encoder~\citep{gretton2012kernel}. Third, \emph{external evaluation} measures whether the trained model transfers to the target cohort. A source-by-source training comparison under a common evaluation design would test the contribution of each source. The following audit uses label and appearance statistics alongside the PolypGen results in Chapter~\ref{chap:results}.
+
+\section{Training and Evaluation Cohorts}
+
+Kvasir-SEG~\citep{jha2020kvasirseg} supplies 782 annotated polyp images. CVC-ClinicDB~\citep{bernal2015wmdova} adds 516 annotated frames from 25 clips. HyperKvasir~\citep{borgli2020hyperkvasir} supplies 247 polyp-free images. The 21 PolypGen evaluation sequences~\citep{ali2023polypgen} contain 1,710 polyp-present and 431 polyp-free frames. A file-level identity check found no byte-identical image files between the audited training and evaluation inputs. The datasets are publicly released and de-identified in their published forms. This study performs no new participant recruitment, interaction, or collection of identifiable clinical data. Dataset use remains subject to the licences and terms provided by the original dataset creators~\citep{jha2020kvasirseg,bernal2015wmdova,borgli2020hyperkvasir,ali2023polypgen}.
+
+\paragraph{Partition and leakage scope.}
+The recorded source manifests assign samples to deterministic train, validation, and test partitions with an 80\%--10\%--10\% target allocation while keeping each source group in one partition. For CVC-ClinicDB, the source group is a video clip. For the still-image sources, it is an image-level identifier. CAFE uses ordered CVC-ClinicDB clips so that temporal windows are not split across partitions, while CAPG uses the combined source manifests. The available receipts record 1,530 CAPG training samples and 191 validation samples, and 562 CAFE training samples and 25 validation samples. The manifest checks reserve PolypGen for evaluation and reject source-group overlap between the training and validation partitions. Checkpoints are selected using validation loss. These controls support dataset- and source-group-level separation.
+
+The available manifests do not contain patient identifiers or acquisition-site labels, so patient-level and site-level separation cannot be verified. The file-level identity check does not test perceptual near duplicates, shared patients, or related recordings. Detector training and validation provenance is also not recorded in the available evidence. Although the CAPG and CAFE records select checkpoints using validation loss, they do not preserve a complete decision history for every earlier tuning choice. The results should therefore be read as an external dataset evaluation with documented source-group safeguards, rather than as proof of patient-level independence or absence of all leakage.
+
+\clearpage
+\section{Example Frames and Mask-Area Coverage}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/dataset_examples.pdf}
+\caption[Training and evaluation image examples.]{Training frames from Kvasir-SEG, CVC-ClinicDB, and HyperKvasir (top)~\citep{jha2020kvasirseg,bernal2015wmdova,borgli2020hyperkvasir} and evaluation frames from PolypGen (bottom)~\citep{ali2023polypgen}. Green outlines show reference masks. The first two columns pair examples by mask area. The last column shows polyp-free frames.}
+\label{fig:dataset-examples}
+\end{figure}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/dataset_mask_area_histogram.pdf}
+\caption[Distribution of polyp mask areas.]{Foreground pixels as a percentage of all pixels in each reference mask from Kvasir-SEG, CVC-ClinicDB, and PolypGen~\citep{jha2020kvasirseg,bernal2015wmdova,ali2023polypgen}. Histograms use two-percentage-point bins and are normalized over polyp-present frames. The displayed 0--50\% range covers over 97\% of those frames in each dataset.}
+\label{fig:dataset-mask-area}
+\end{figure}
+
+PolypGen and CVC-ClinicDB have similar median mask areas (6.8\% and 6.7\%), but 22.0\% of PolypGen polyps cover less than 2\% of the frame, compared with 10.3\% in CVC-ClinicDB. Of the 1,710 PolypGen frames with a visible polyp, 1,575 ($92.1\%$) fall between the 1st and 99th percentiles of mask area among the pooled training positives. For CVC-ClinicDB, the corresponding coverage is 1,507 frames ($88.1\%$).
+
+\clearpage
+\section{Image Appearance}
+
+We used color histograms~\citep{swain1991color} of hue--saturation--value (HSV) colour representation and its brightness and saturation channels~\citep{smith1978color}, plus a local edge-strength histogram from BT.601 luma~\citep{itu2011bt601}. Images were resized to $128\times128$ before feature extraction. We normalized each histogram per image, averaged within each video sequence, and assigned each sequence or still image equal weight.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{figures/dataset_appearance_histograms.pdf}
+\caption[Training and evaluation image-appearance histograms.]{Appearance histograms from Kvasir-SEG, CVC-ClinicDB, HyperKvasir, and PolypGen~\citep{jha2020kvasirseg,bernal2015wmdova,borgli2020hyperkvasir,ali2023polypgen}, grouped by polyp presence. Edge strength is the larger of the absolute horizontal and vertical luma differences between adjacent pixels. The rightmost edge-strength bin groups values of $0.25$ and above.}
+\label{fig:dataset-appearance}
+\end{figure}
+
+We compared histograms using the square root of Jensen--Shannon divergence with base-2 logarithms~\citep{lin1991divergence,endres2003metric}. The figure provides descriptive pairwise comparisons of brightness, saturation, and edge-strength distributions. It does not report the underlying distance values or uncertainty estimates, so the visual comparisons should not be interpreted as a statistical test of distributional equivalence. These summaries cannot establish similarity in patient mix, acquisition conditions, or temporal motion. Chapter~\ref{chap:results} measures performance on PolypGen.
+
+\clearpage
+\section{Per-Sequence Comparison with Frame-Wise MedSAM2}
+\label{app:proposed-vs-medsam2}
+
+\begin{longtable}{lrrr}
+\caption[Per-sequence Dice comparison with frame-wise MedSAM2.]{Per-sequence full-timeline Dice comparison between the proposed v23 run and frame-wise MedSAM2 on the common 21-sequence cohort. The final column is the proposed value minus the MedSAM2 value in percentage points.}\label{tab:proposed-vs-medsam2}\\
+\toprule
+Sequence & Proposed & MedSAM2 & Difference (pp)\\
+\midrule
+\endfirsthead
+\toprule
+Sequence & Proposed & MedSAM2 & Difference (pp)\\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+seq2  & 86.12\% & 91.46\% & -5.35\\
+seq3  & 61.31\% &  6.14\% & +55.17\\
+seq4  & 73.73\% & 16.73\% & +57.00\\
+seq5  & 89.66\% & 93.02\% & -3.36\\
+seq6  & 86.18\% & 94.51\% & -8.34\\
+seq8  & 64.83\% & 88.75\% & -23.92\\
+seq9  & 83.28\% & 34.01\% & +49.27\\
+seq10 & 85.59\% & 95.28\% & -9.70\\
+seq11 & 35.15\% & 85.53\% & -50.37\\
+seq12 & 93.43\% & 93.69\% & -0.26\\
+seq13 & 72.01\% & 84.36\% & -12.35\\
+seq14 & 83.36\% & 82.39\% & +0.97\\
+seq15 & 90.56\% & 82.68\% & +7.89\\
+seq16 & 87.94\% & 95.46\% & -7.52\\
+seq17 & 82.45\% & 94.71\% & -12.26\\
+seq18 & 44.49\% & 28.84\% & +15.65\\
+seq19 & 79.17\% & 88.30\% & -9.13\\
+seq20 & 59.58\% & 54.51\% & +5.07\\
+seq21 & 89.31\% & 93.78\% & -4.47\\
+seq22 & 83.91\% & 92.73\% & -8.81\\
+seq23 & 62.10\% & 74.12\% & -12.02\\
+\midrule
+Mean   & 75.91\% & 74.81\% & +1.10\\
+Population SD (pp) & 15.47 & 27.82 & --\\
+\end{longtable}

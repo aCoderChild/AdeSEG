@@ -1,0 +1,40 @@
+\chapter{Module Illustrations}
+\label{app:capg}
+
+This appendix provides representative qualitative illustrations of the modules discussed in Chapters~\ref{chap:method} and~\ref{chap:results}. The examples are illustrative and do not constitute separate statistical evidence.
+
+\section{CAPG Point Prompts for Target Setup}
+\label{sec:app-capg-yolo}
+
+CAPG combines hierarchical image features to place foreground and background points for the SAM~2 decoder. Used alongside the external YOLO detector, it supplies complementary point-based guidance during target initialization. The quantitative evidence is reported in Section~\ref{sec:capg-results}.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=.86\textwidth]{figures/capg_yolo_initialization_cases.png}
+\caption[YOLO and CAPG point prompts.]{Representative YOLO box and CAPG point prompts. Green outlines show reference masks, orange outlines show predictions, magenta marks the detector box, and the point markers show foreground and background prompts.}
+\label{fig:capg-examples}
+\end{figure}
+
+\section{CAFE Feature Enrichment}
+\label{sec:app-cafe-enrichment}
+
+CAFE enriches the feature representation supplied to the decoder and native memory encoder. The examples compare the native Lean-SAM2 representation with the CAFE-enriched representation on selected frames. The quantitative ablation in Chapter~\ref{chap:results} remains the basis for aggregate performance claims.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=.86\textwidth]{figures/cafe_decoder_enrichment_examples.png}
+\caption[Qualitative CAFE examples.]{Representative CAFE feature-enrichment examples. Green outlines show references, magenta outlines show native Lean-SAM2, and orange outlines show CAFE plus Lean-SAM2.}
+\label{fig:cafe-decoder-enrichment}
+\end{figure}
+
+\section{Temporal Propagation}
+\label{sec:app-propagation}
+
+The following illustration compares MedSAM2 and the proposed architecture over a short chronological sequence. It makes the roles of detector-supported setup, CAPG, CAFE, and Lean-SAM2 retention concrete, while complementing rather than replacing aggregate evaluation.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=.86\textwidth]{figures/sam2_propagation_drift.png}
+\caption[MedSAM2 and proposed segmentation.]{Representative reference masks and predictions from MedSAM2~\citep{MedSAM2} and the proposed architecture over chronological frames.}
+\label{fig:sam2-propagation-drift}
+\end{figure}

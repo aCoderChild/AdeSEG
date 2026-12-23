@@ -1,0 +1,168 @@
+{
+  "scope": "Strategies already evaluated in the report; component ablation controls remain in their dedicated sections. No new inference.",
+  "panels": [
+    {
+      "title": "A. Primary cohort: 21 sequences / 1,683 present frames",
+      "rows": [
+        {
+          "method": "SAM~2.1 baseline",
+          "sequence_dice": 0.7057176651331354,
+          "frame_dice": 0.7293355544569852,
+          "highlight": false
+        },
+        {
+          "method": "Lean-SAM2",
+          "sequence_dice": 0.7420711278676757,
+          "frame_dice": 0.7724952855474401,
+          "highlight": true
+        },
+        {
+          "method": "SAMURAI",
+          "sequence_dice": 0.7535849100865225,
+          "frame_dice": 0.7777161179918175,
+          "highlight": false
+        },
+        {
+          "method": "SAM2Long",
+          "sequence_dice": 0.737678916308422,
+          "frame_dice": 0.762520643236867,
+          "highlight": false
+        }
+      ]
+    },
+    {
+      "title": "B. Common target set: 20 sequences / 1,647 present frames",
+      "rows": [
+        {
+          "method": "SAM~2.1 baseline",
+          "sequence_dice": 0.7379870386326678,
+          "frame_dice": 0.7439586224201437,
+          "highlight": false
+        },
+        {
+          "method": "Lean-SAM2",
+          "sequence_dice": 0.77730505368352,
+          "frame_dice": 0.7885631035582958,
+          "highlight": true
+        },
+        {
+          "method": "SAMURAI",
+          "sequence_dice": 0.7791005920940323,
+          "frame_dice": 0.7893979725941233,
+          "highlight": false
+        },
+        {
+          "method": "SAM2Long",
+          "sequence_dice": 0.7720366200986595,
+          "frame_dice": 0.7780833930233849,
+          "highlight": false
+        },
+        {
+          "method": "CMSA-Net",
+          "sequence_dice": 0.6923222705773571,
+          "frame_dice": 0.6703769616833868,
+          "highlight": false
+        },
+        {
+          "method": "MedSAM2 frame-wise (YOLO per image)",
+          "sequence_dice": 0.7132287227266348,
+          "frame_dice": 0.7979275474288171,
+          "highlight": false
+        }
+      ]
+    },
+    {
+      "title": "C. Window/scoring cohort: 12 sequences / 576 present frames",
+      "rows": [
+        {
+          "method": "SAM~2.1 baseline",
+          "sequence_dice": 0.6049512125496485,
+          "frame_dice": 0.5402527798155666,
+          "highlight": false
+        },
+        {
+          "method": "Lean-SAM2 + window / multiscale",
+          "sequence_dice": 0.6593192166083489,
+          "frame_dice": 0.5991692060625058,
+          "highlight": true
+        },
+        {
+          "method": "SAMURAI",
+          "sequence_dice": 0.6706509080819877,
+          "frame_dice": 0.6078325633825674,
+          "highlight": false
+        },
+        {
+          "method": "SAM2Long",
+          "sequence_dice": 0.6495873586615698,
+          "frame_dice": 0.5908899088927841,
+          "highlight": false
+        }
+      ]
+    },
+    {
+      "title": "D. SAM~2.1-Tiny control: 21 sequences / 1,689 present frames",
+      "rows": [
+        {
+          "method": "SAM~2.1-Tiny baseline",
+          "sequence_dice": 0.7102243100075445,
+          "frame_dice": 0.7249215923392849,
+          "highlight": false
+        },
+        {
+          "method": "ToMe (local memory adaptation, 50\\%)",
+          "sequence_dice": 0.7100729564712354,
+          "frame_dice": 0.7236828378612188,
+          "highlight": false
+        }
+      ]
+    },
+    {
+      "title": "E. Early-feature score control: 4 sequences / 253 present frames",
+      "rows": [
+        {
+          "method": "Lean-SAM2 (pooled score, indexed positions)",
+          "sequence_dice": 0.32980295382847896,
+          "frame_dice": 0.3472624886472252,
+          "highlight": false
+        },
+        {
+          "method": "Lean-SAM2 + early-feature contrast",
+          "sequence_dice": 0.32980983149520654,
+          "frame_dice": 0.3472689328352436,
+          "highlight": true
+        }
+      ]
+    }
+  ],
+  "availability": {
+    "Efficient-SAM2 (SMR)": "Incomplete",
+    "ALGM": "No completed local result"
+  },
+  "source_sha256": {
+    "comparator_evidence.json": "2c0f334a9256151e445ad9c3ef20242ad2c882472e7acccd350ec4118f772e20",
+    "token_reduction_evidence.json": "5ea94147df62d121f61b9ddcd105bd73492c49e921984e940a076736e1763c52",
+    "early_contrast_score_evidence.json": "8c316d4e169afc318047bd71065e54d111bae45374352dc28526088716de4f26"
+  },
+  "presentation": "Main comparison uses only the common 20-sequence, 1647-frame panel. The 12-sequence, Tiny and early-feature controls are in component ablations; the complete 21-sequence comparison remains in Appendix C. Source values are unchanged.",
+  "main_comparison": {
+    "sequences": 20,
+    "present_frames": 1647,
+    "source_panel_index": 1,
+    "methods": 6
+  },
+  "ablation_controls": {
+    "window_multiscale": {
+      "sequences": 12,
+      "present_frames": 576
+    },
+    "tiny_tome": {
+      "sequences": 21,
+      "present_frames": 1689
+    },
+    "early_feature_scoring": {
+      "sequences": 4,
+      "present_frames": 253
+    }
+  }
+}

@@ -1,0 +1,29 @@
+\chapter*{Abstract}
+\begingroup
+\fontsize{12}{15}\selectfont
+
+Video polyp segmentation plays an important role in computer-assisted colonoscopy but remains challenging due to variations in lesion appearance, scale, and visibility, as well as camera motion and complex visual conditions. Recent advances in prompt-based video segmentation, particularly extensions of the Segment Anything Model 2 (SAM~2), have introduced efficient mechanisms for reducing redundant computation and managing temporal memory. While these approaches primarily focus on selective feature processing and memory retention, hierarchical visual features provide complementary spatial and contextual information that can be exploited to enhance segmentation.
+
+This thesis proposes a multiscale feature augmentation framework for prompt-based video polyp segmentation, built upon a frozen SAM~2.1 Hiera-B+ backbone and the memory retention mechanism of Lean-SAM2. The proposed framework introduces two complementary modules: \textbf{Context-Aware Point Generation (CAPG)} and \textbf{Context-Aware Feature Enrichment (CAFE)}. CAPG exploits hierarchical encoder features to generate foreground and background point prompts, complementing detector-based initialization. CAFE incorporates fine-grained spatial information and broader contextual representations through causal multiscale feature aggregation, enriching the features used for mask decoding and memory encoding while preserving the native spatial memory layout. Together, these modules integrate multiscale visual information into both target initialization and temporal propagation within a selective memory architecture.
+
+Experimental evaluation on 21 video sequences from the PolypGen dataset shows that the proposed framework achieves a mean Dice score of $75.92\%$, compared with $67.38\%$ for video MedSAM2 and $74.81\%$ for frame-wise MedSAM2, representing improvements of $8.54$ and $1.11$ percentage points, respectively. Component-level evaluation further shows the benefits of incorporating context-aware point generation into the initialization process.
+
+The results demonstrate the potential of integrating multiscale feature augmentation with existing token-efficient memory retention mechanisms for prompt-based video polyp segmentation. The proposed framework provides a unified approach to exploiting hierarchical visual representations across prompt generation, mask prediction, and temporal memory encoding.
+
+\noindent\textbf{\textit{Keywords:}} video polyp segmentation, prompt-based segmentation, multiscale feature augmentation, SAM~2, temporal memory retention.
+\endgroup
+
+\chapter*{Tóm tắt}
+\begingroup
+\fontsize{12}{15}\selectfont
+
+Phân đoạn polyp trong video đóng vai trò quan trọng trong nội soi đại tràng có sự hỗ trợ của máy tính, nhưng vẫn gặp nhiều thách thức do sự thay đổi về hình dạng, kích thước và mức độ hiển thị của tổn thương, cùng với chuyển động của camera và các điều kiện hình ảnh phức tạp. Những tiến bộ gần đây trong phân đoạn video dựa trên gợi ý, đặc biệt là các mở rộng của Segment Anything Model 2 (SAM~2), đã giới thiệu các cơ chế hiệu quả nhằm giảm tính toán dư thừa và quản lý bộ nhớ theo thời gian. Mặc dù các phương pháp này chủ yếu tập trung vào xử lý đặc trưng có chọn lọc và lưu giữ bộ nhớ, các đặc trưng hình ảnh phân cấp cung cấp thông tin không gian và ngữ cảnh bổ sung có thể được khai thác để nâng cao chất lượng phân đoạn.
+
+Khóa luận đề xuất một khung tăng cường đặc trưng đa mức cho phân đoạn polyp trong video dựa trên gợi ý, được xây dựng trên backbone SAM~2.1 Hiera-B+ cố định và cơ chế lưu giữ bộ nhớ của Lean-SAM2. Khung đề xuất giới thiệu hai mô-đun bổ sung cho nhau là \textbf{Sinh điểm theo ngữ cảnh (Context-Aware Point Generation, CAPG)} và \textbf{Làm giàu đặc trưng theo ngữ cảnh (Context-Aware Feature Enrichment, CAFE)}. CAPG khai thác các đặc trưng phân cấp của bộ mã hóa để tạo các điểm gợi ý thuộc tiền cảnh và hậu cảnh, bổ sung cho việc khởi tạo dựa trên bộ phát hiện. CAFE kết hợp thông tin không gian chi tiết và biểu diễn ngữ cảnh rộng hơn thông qua cơ chế tổng hợp đặc trưng đa mức có tính nhân quả, làm giàu các đặc trưng được sử dụng cho giải mã mặt nạ và mã hóa bộ nhớ, đồng thời giữ nguyên bố cục không gian vốn có của bộ nhớ. Hai mô-đun tích hợp thông tin hình ảnh đa mức vào cả quá trình khởi tạo mục tiêu và lan truyền theo thời gian trong một kiến trúc bộ nhớ có chọn lọc.
+
+Đánh giá thực nghiệm trên 21 chuỗi video của bộ dữ liệu PolypGen cho thấy khung đề xuất đạt Dice trung bình $75{,}92\%$, so với $67{,}38\%$ của MedSAM2 trên video và $74{,}81\%$ của MedSAM2 theo từng khung hình, tương ứng tăng $8{,}54$ và $1{,}11$ điểm phần trăm. Đánh giá ở cấp độ mô-đun cũng cho thấy lợi ích của việc tích hợp cơ chế sinh điểm theo ngữ cảnh vào quá trình khởi tạo.
+
+Các kết quả cho thấy tiềm năng của việc kết hợp tăng cường đặc trưng đa mức với các cơ chế lưu giữ bộ nhớ hiệu quả ở cấp token cho phân đoạn polyp trong video dựa trên gợi ý. Khung đề xuất cung cấp một cách tiếp cận thống nhất để khai thác các biểu diễn hình ảnh phân cấp trong sinh gợi ý, dự đoán mặt nạ và mã hóa bộ nhớ theo thời gian.
+
+\noindent\textbf{\textit{Từ khóa:}} phân đoạn polyp trong video, phân đoạn dựa trên gợi ý, tăng cường đặc trưng đa mức, SAM~2, lưu giữ bộ nhớ theo thời gian.
+\endgroup

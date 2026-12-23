@@ -1,0 +1,28 @@
+\renewcommand{\glsmcols}{2}
+\setglossarystyle{mcolindex}
+\newacronym{sam}{SAM}{Segment Anything Model}
+\newacronym{sam2}{SAM 2}{Segment Anything Model 2}
+\newacronym{tamp}{TAMP}{target-anchored memory pruning}
+\newacronym{tcim}{TCIM}{temporal condensation with insurance memory}
+\newacronym{tarr}{TARR}{target-anchored risk-aware routing}
+\newacronym{fpn}{FPN}{feature pyramid network}
+\newacronym{capg}{CAPG}{context-aware point generation}
+\newacronym{cafe}{CAFE}{context-aware feature enrichment}
+\newacronym{vps}{VPS}{video polyp segmentation}
+\newacronym{yolo}{YOLO}{You Only Look Once}
+\newacronym{cmsa}{CMSA}{causal multiscale aggregation}
+\newacronym{bce}{BCE}{binary cross-entropy}
+\newacronym{cnn}{CNN}{convolutional neural network}
+\newacronym{hsv}{HSV}{hue-saturation-value}
+\newacronym{nms}{NMS}{non-maximum suppression}
+\newacronym{fa}{FA}{false alarm}
+\newacronym{far}{FAR}{false-alarm rate}
+\newacronym{pd}{PD}{polyp detection}
+\newglossary[nlg]{notation}{not}{ntn}{Notation}
+\newglossaryentry{not:image}{name=\ensuremath{I_t},description={video frame at time t},type=notation}
+\newglossaryentry{not:truth}{name=\ensuremath{Y_t},description={binary reference mask at time t},type=notation}
+\newglossaryentry{not:logits}{name=\ensuremath{Z_t},description={decoder logits at time t before the sigmoid},type=notation}
+\newglossaryentry{not:probability}{name=\ensuremath{\sigma(Z_t)},description={per-pixel foreground probabilities at time t},type=notation}
+\newglossaryentry{not:prediction}{name=\ensuremath{\widehat{Y}_t},description={thresholded binary predicted mask at time t},type=notation}
+\newglossaryentry{not:memory}{name=\ensuremath{M_t},description={native spatial memory entry written for frame t},type=notation}
+\newglossaryentry{not:prompt}{name=\ensuremath{P_{t_0}},description={automatic prompt set at initialization frame t0},type=notation}

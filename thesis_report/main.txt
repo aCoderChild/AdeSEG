@@ -1,0 +1,115 @@
+B.4. Image Appearance
+We used color histograms [26] of hue–saturation–value (HSV) colour representation and its brightness and saturation channels [27], plus a local edge-strength histogram
+from BT.601 luma [28]. Images were resized to 128 × 128 before feature extraction.
+We normalized each histogram per image, averaged within each video sequence, and
+assigned each sequence or still image equal weight.
+
+Share of pixels per bin
+
+Share of pixels per bin
+
+Kvasir-SEG
+
+Brightness
+24%
+
+8%
+
+16%
+
+4%
+
+8%
+0.5
+
+PolypGen
+
+Saturation
+
+12%
+
+0%
+0.0
+
+Polyp present
+CVC-ClinicDB
+
+1.0
+
+Edge strength
+75%
+50%
+25%
+
+0%
+0.0
+
+0.5
+
+1.0
+
+0%
+
+0
+
+0.1
+
+0.2 0.25+
+
+0
+
+0.1
+
+0.2 0.25+
+
+Polyp absent
+HyperKvasir
+PolypGen
+
+12%
+
+24%
+
+8%
+
+16%
+
+4%
+
+8%
+
+0%
+0.0
+
+0.5
+
+1.0
+
+75%
+50%
+25%
+
+0%
+0.0
+
+0.5
+
+1.0
+
+0%
+
+Figure B-3 – Appearance histograms from Kvasir-SEG, CVC-ClinicDB, HyperKvasir, and
+PolypGen [1, 9–11], grouped by polyp presence. Edge strength is the larger of the absolute
+horizontal and vertical luma differences between adjacent pixels. The rightmost edge-strength
+bin groups values of 0.25 and above.
+
+We compared histograms using the square root of Jensen–Shannon divergence with
+base-2 logarithms [23, 24]. The figure provides descriptive pairwise comparisons of
+brightness, saturation, and edge-strength distributions. It does not report the underlying distance values or uncertainty estimates, so the visual comparisons should not be
+interpreted as a statistical test of distributional equivalence. These summaries cannot
+establish similarity in patient mix, acquisition conditions, or temporal motion. Chapter 4
+measures performance on PolypGen.
+
+45
+
+

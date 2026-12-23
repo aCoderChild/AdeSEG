@@ -2,9 +2,9 @@
 
 **Research-stage automatic video polyp segmentation using SAM 2 / Lean-SAM2.**
 
-AdeSEG uses multiscale FGPI points and optional YOLO boxes to select an
+AdeSEG uses multiscale CAPG heatmap points and optional YOLO boxes to select an
 automatic initialization mask. Lean-SAM2 replays that mask and propagates
-forward. The optional CAMU adapter augments features written to temporal
+forward. The optional CAFE adapter augments features written to temporal
 memory.
 
 See the [architecture diagram and verified runs](docs/methodology/ARCHITECTURE_PIPELINE.md)
@@ -15,11 +15,9 @@ for the exact prompt, memory and scoring paths.
 ```text
 AdeSEG/
 ├── modeling/
-│   ├── modules/           # Research modules
-│   │   └── fgpi/          # multiscale point generation
-│   ├── memory/            # feature fusion, spatial RoPE, and memory positions
+│   ├── modules/           # CAPG prompt acquisition and CAFE feature enrichment
 │   ├── backbones/         # Lean-SAM2 / MedSAM2 model interfaces
-│   ├── inference/         # mask and memory routing integrations
+│   ├── inference/         # infer.py: main CAPG → Lean-SAM2 → CAFE pipeline
 │   ├── prompts/           # saved prompt validation and replay
 │   ├── losses/            # supervised and preservation objectives
 │   ├── training/          # trainers, split validation, and run tracking
@@ -31,9 +29,8 @@ AdeSEG/
 └── external/              # pinned author implementations
 ```
 
-The trainable memory adapter lives in `modeling/memory/memory_feature_fusion.py`.
-See the [project structure guide](modeling/README.md) for the
-training, inference, and FGPI experiment paths.
+See the [project structure guide](modeling/README.md) for the training and
+inference paths.
 
 ## Start here
 

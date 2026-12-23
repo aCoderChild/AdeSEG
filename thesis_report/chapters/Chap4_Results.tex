@@ -1,0 +1,254 @@
+\chapter{Results and Discussion}
+\label{chap:results}
+
+The preceding chapter introduced a framework that combines automatic target initialization, multiscale feature augmentation, and selective memory retention. This chapter asks whether richer hierarchical representations can improve prompt-based video polyp segmentation within an architecture that already reduces redundant spatial and temporal memory. The results are therefore presented as a progression from baseline behaviour, to context-aware prompting, to feature enrichment, and finally to the integrated framework.
+
+\section{Experimental Setup}
+\label{sec:results-experiments}
+
+\subsection{Datasets and Evaluation Protocol}
+\label{sec:results-dataset}
+
+The evaluation uses the PolypGen dataset, which contains annotated endoscopic images and videos collected under varied visual conditions~\citep{ali2023polypgen}. The evaluation material includes frames with visible polyps and frames whose reference masks are empty. This combination makes it possible to assess both lesion delineation and the suppression of foreground predictions when a visible target is absent. Predictions are matched with their corresponding reference frames while preserving the temporal order of each video.
+
+The proposed framework uses a frozen SAM~2.1 Hiera-B+ checkpoint. Lean-SAM2 supplies the selective spatial-token and historical-entry retention strategy~\citep{ouyang2026lean}. MedSAM2 is evaluated as a baseline in video and frame-wise configurations~\citep{MedSAM2}. The proposed system combines YOLO-supported initialization, Context-Aware Point Generation (CAPG), Context-Aware Feature Enrichment (CAFE), and Lean-SAM2 propagation. The detector and CAPG provide complementary spatial guidance, while CAFE enriches the representation used by mask decoding and memory encoding.
+
+\subsection{Implementation and Training Configuration}
+\label{sec:evaluated-configuration}
+
+CAPG is trained to generate foreground and background point prompts from hierarchical encoder features. CAFE is optimized with supervised propagated masks while the pretrained image encoder, native tracker, and CMSA attention parameters remain frozen. Its objective combines binary cross-entropy, a soft Dice term, and residual-preservation regularization as described in Chapter~\ref{chap:method}. Sequence-consistent appearance augmentation exposes the adapter to changes in brightness, contrast, colour, and blur. The resulting modules are inserted into the native SAM~2 pathway without changing the spatial memory grid.
+
+\subsection{Evaluation Metrics}
+\label{sec:results-metrics}
+
+For a predicted foreground mask $P$ and reference mask $G$, the Dice similarity coefficient is~\citep{dice1945measures}
+\begin{equation}
+ D(P,G)=\frac{2|P\cap G|}{|P|+|G|}.
+ \label{eq:results-dice}
+\end{equation}
+When both masks are empty, the score is defined as one. Frame scores are first averaged within each video and the resulting video-level scores are then averaged with equal weighting. Present-frame Dice uses frames with nonempty reference masks and therefore focuses on visible-target delineation. A false alarm is a nonempty prediction on an empty-reference frame. The false-alarm rate is
+\begin{equation}
+ \mathrm{FAR}=\frac{\mathrm{FA}}{|\mathcal E|},
+ \label{eq:results-false-alarm}
+\end{equation}
+where $\mathcal E$ is the set of empty-reference frames. Dice and false alarms are reported together because overlap quality and background rejection describe different aspects of video segmentation behaviour.
+
+\FloatBarrier
+\section{Establishing the Segmentation Baseline}
+\label{sec:baseline-results}
+
+The first comparison establishes how temporal propagation and independent current-frame prediction behave before the proposed multiscale additions are considered. The baseline rows in Table~\ref{tab:overall-results} show that frame-wise MedSAM2 obtains higher overall Dice than video MedSAM2, while also obtaining higher present-frame Dice. The Lean-SAM2 plus YOLO configuration provides the detector-prompted foundation used for the component investigations.
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+ ybar,bar width=13pt,width=.9\linewidth,height=6.2cm,
+ ymin=0,ymax=85, ylabel={Dice (\%)},
+ symbolic x coords={Video MedSAM2,Frame-wise MedSAM2,Lean-SAM2 + YOLO},
+ xtick=data,xticklabel style={font=\scriptsize,align=center,text width=2.3cm},
+ legend style={at={(0.5,1.04)},anchor=south,legend columns=2,font=\footnotesize,column sep=8pt},
+ enlarge x limits=.18,]
+\addplot[fill=blue!55,nodes near coords,every node near coord/.append style={font=\scriptsize,xshift=-7pt}] coordinates {(Video MedSAM2,67.38) (Frame-wise MedSAM2,74.81) (Lean-SAM2 + YOLO,67.52)};
+\addplot[fill=orange!70,nodes near coords,every node near coord/.append style={font=\scriptsize,xshift=7pt}] coordinates {(Video MedSAM2,67.42) (Frame-wise MedSAM2,72.02) (Lean-SAM2 + YOLO,66.52)};
+\legend{Overall,Present-frame}
+\end{axis}
+\end{tikzpicture}
+\caption{Baseline overlap scores for temporal, frame-wise, and Lean-SAM2 detector-prompted configurations.}
+\label{fig:baseline-chart}
+\end{figure}
+
+The difference between the two MedSAM2 configurations provides the motivation for the subsequent investigation. Historical information is useful, but it does not by itself guarantee that the representation remains well aligned with the current appearance of a lesion. The next question is whether hierarchical features can improve the spatial guidance used to establish the target.
+
+\FloatBarrier
+\section{From Detection to Context-Aware Prompting}
+\label{sec:capg-results}
+
+A detector supplies approximate localization, whereas hierarchical features can provide more localized foreground and background evidence. CAPG was evaluated as a complementary prompt source alongside YOLO, with CAFE excluded from this component comparison. The results are shown in Table~\ref{tab:capg-results} and Figure~\ref{fig:capg-chart}.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Contribution of Context-Aware Point Generation under the staged YOLO-first initialization strategy.}
+\label{tab:capg-results}
+\begin{tabular}{lrrr}
+\toprule
+Configuration & Overall Dice (\%) & Present-frame Dice (\%) & False alarms \\
+\midrule
+Lean-SAM2 + YOLO & 67.52 & 66.52 & 175 \\
+Lean-SAM2 + YOLO + CAPG & 70.06 & 72.20 & 232 \\
+Improvement & +2.54 & +5.68 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar,bar width=18pt,width=.82\linewidth,height=6cm,ymin=0,ymax=80,
+ ylabel={Dice (\%)},symbolic x coords={YOLO,YOLO + CAPG},xtick=data,
+ xticklabel style={font=\small,align=center,text width=2.2cm},
+ legend style={at={(0.5,1.04)},anchor=south,legend columns=2,font=\footnotesize,column sep=8pt}]
+\addplot[fill=blue!55,nodes near coords,every node near coord/.append style={font=\small,xshift=-8pt}] coordinates {(YOLO,67.52) (YOLO + CAPG,70.06)};
+\addplot[fill=orange!70,nodes near coords,every node near coord/.append style={font=\small,xshift=8pt}] coordinates {(YOLO,66.52) (YOLO + CAPG,72.20)};
+\legend{Overall,Present-frame}
+\end{axis}
+\end{tikzpicture}
+\caption{Context-Aware Point Generation improves both aggregate and visible-target overlap relative to the YOLO-only control.}
+\label{fig:capg-chart}
+\end{figure}
+
+CAPG increases overall Dice by $2.54$ percentage points and present-frame Dice by $5.68$ points. The larger gain on visible-target frames is consistent with CAPG's intended role. Foreground and background points add localized guidance to the detector-supported initialization, giving the tracker a more informative starting representation. Once the target has been established, the framework must still interpret changes in scale, texture, illumination, and boundary visibility. This motivates feature enrichment during propagation.
+
+The Lean-SAM2 + YOLO control records 175 false alarms, while the CAPG configuration records 232 under the same evaluation definition. These values are reported alongside the overlap scores to make the background-rejection behaviour explicit. CAPG therefore improves overlap relative to the control while producing more false alarms in this component comparison.
+
+\FloatBarrier
+\section{From Backbone Features to Multiscale Enrichment}
+\label{sec:cafe-results}
+
+CAFE uses hierarchical encoder features to enrich the representation supplied to mask decoding and memory encoding. The module combines fine-grained spatial information with broader contextual information while retaining the native spatial memory interface. Its recorded configuration obtains $70.07\%$ overall Dice and $67.81\%$ present-frame Dice. The corresponding Lean-SAM2 plus YOLO control obtains $67.52\%$ and $66.52\%$, respectively.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Recorded performance of the native and multiscale-enriched configurations.}
+\label{tab:cafe-results}
+\begin{tabular}{lrrr}
+\toprule
+Configuration & Overall Dice (\%) & Present-frame Dice (\%) & False alarms \\
+\midrule
+Lean-SAM2 + YOLO & 67.52 & 66.52 & 175 \\
+Lean-SAM2 + YOLO + CAFE & 70.07 & 67.81 & 153 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+The CAFE result characterizes the behaviour of multiscale feature enrichment within the adopted tracker. Its architectural role is distinct from CAPG. CAPG supplies spatial guidance at initialization, whereas CAFE modifies the feature content used by the decoder and memory writer during propagation. Because the enriched map preserves the native spatial dimensions, the module changes the information associated with each location without adding locations to the memory grid. This separation allows representation construction and memory retention to remain complementary operations.
+
+The CAFE configuration records 153 false alarms. Reporting this value with the component-level overlap scores clarifies that CAFE's measured behaviour includes both visible-target delineation and predictions on empty-reference frames.
+
+\FloatBarrier
+\section{Performance of the Integrated Framework}
+\label{sec:integrated-results}
+
+The complete framework combines YOLO-supported initialization, CAPG, CAFE, and Lean-SAM2 retention. Table~\ref{tab:overall-results} summarizes published contextual results, comparator records, and the principal comparison evaluated in this thesis. The principal claims in this chapter are based on panel C. Figure~\ref{fig:main-chart} visualizes its two overlap measures. The proposed framework achieves $75.92\%$ overall Dice and $73.48\%$ present-frame Dice.
+
+\begin{table}[!htb]
+\centering\scriptsize
+\caption{Summary of segmentation results on PolypGen. Panel A reproduces the values reported in the cited papers. Panel B lists the SAM2Long, SAMURAI, and CMSA-Net comparator results obtained in the project reruns. Panel C reports the 21-sequence rerun used for the main comparison, including the MedSAM2 baselines, Lean-SAM2 controls, and the proposed framework. Overall Dice and present-frame Dice are percentages, while false alarms are counts. A dash indicates that the corresponding value was not reported or was unavailable.}
+\label{tab:overall-results}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.34\linewidth}>{\centering\arraybackslash}p{0.18\linewidth}>{\centering\arraybackslash}p{0.26\linewidth}>{\centering\arraybackslash}p{0.14\linewidth}@{}}
+\toprule
+Method & \shortstack{Overall Dice (\%)\\$\uparrow$} & \shortstack{Present-frame Dice (\%)\\$\uparrow$} & \shortstack{False alarms\\$\downarrow$} \\
+\midrule
+\multicolumn{4}{@{}l@{}}{\textbf{A. Published paper results}} \\
+TransNetR~\citep{jha2024transnetr} & 51.68 & -- & -- \\
+QueryNet~\citep{hu2025freevps} & 53.20 & -- & -- \\
+FreeVPS~\citep{hu2025freevps} & 61.40 & -- & -- \\
+FreeVPS + SAM2 fine-tuning~\citep{hu2025freevps} & 65.30 & -- & -- \\
+\addlinespace[2pt]
+\multicolumn{4}{@{}l@{}}{\textbf{B. Project comparator reruns}} \\
+SAM2Long~\citep{ding2025sam2long} & 73.24 & 73.37 & 151 \\
+SAMURAI~\citep{yang2024samurai} & 71.60 & 75.36 & 217 \\
+CMSA-Net~\citep{wang2026cmsa} & 57.38 & 67.97 & 288 \\
+\addlinespace[2pt]
+\multicolumn{4}{@{}l@{}}{\textbf{C. Main 21-sequence PolypGen comparison}} \\
+Video MedSAM2~\citep{MedSAM2} & 67.38 & 67.42 & 192 \\
+Frame-wise MedSAM2~\citep{MedSAM2} & 74.81 & 72.02 & 25 \\
+Lean-SAM2 + YOLO & 67.52 & 66.52 & 175 \\
+Lean-SAM2 + YOLO + CAPG & 70.06 & 72.20 & 232 \\
+Lean-SAM2 + YOLO + CAFE & 70.07 & 67.81 & 153 \\
+\textbf{Proposed framework} & \textbf{75.92} & \textbf{73.48} & \textbf{141} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{axis}[ybar,bar width=16pt,width=.9\linewidth,height=6.2cm,ymin=0,ymax=85,
+ ylabel={Dice (\%)},symbolic x coords={Video MedSAM2,Frame-wise MedSAM2,Proposed},xtick=data,
+ xticklabel style={font=\scriptsize,align=center,text width=2.2cm},
+ legend style={at={(0.5,1.04)},anchor=south,legend columns=2,font=\footnotesize,column sep=8pt}]
+\addplot[fill=blue!55,nodes near coords,every node near coord/.append style={font=\scriptsize,xshift=-7pt}] coordinates {(Video MedSAM2,67.38) (Frame-wise MedSAM2,74.81) (Proposed,75.92)};
+\addplot[fill=orange!70,nodes near coords,every node near coord/.append style={font=\scriptsize,xshift=7pt}] coordinates {(Video MedSAM2,67.42) (Frame-wise MedSAM2,72.02) (Proposed,73.48)};
+\legend{Overall,Present-frame}
+\end{axis}
+\end{tikzpicture}
+\caption{Main overlap comparison. The proposed framework has the highest reported Dice in both measures.}
+\label{fig:main-chart}
+\end{figure}
+
+Relative to video MedSAM2, the proposed framework improves overall Dice by $8.54$ percentage points and present-frame Dice by $6.06$ points. Relative to frame-wise MedSAM2, the corresponding improvements are $1.11$ and $1.46$ points. These gains indicate that the integrated system improves visible-target overlap while retaining temporal propagation. The result is interpreted as evidence for the combined use of automatic prompting and multiscale feature enrichment within selective memory, rather than as evidence that either component alone explains the full improvement.
+
+\FloatBarrier
+\section{Memory Retention and Architectural Efficiency}
+\label{sec:lean-efficiency}
+
+Lean-SAM2 motivates efficiency through selective retention of spatial tokens and historical entries~\citep{ouyang2026lean}. A read-only profiling pass recorded the token counts and elapsed propagation time of the adopted retention mechanism. Before retention, the memory bank contained an average of $18{,}937$ tokens. After retention, it contained $12{,}018$ tokens, corresponding to a reduction of $36.53\%$. The mean memory-attention input was $12{,}077$ tokens. Mean wall latency was $739.40$~ms per propagated frame, including setup and detector processing, while memory attention accounted for $10.01$~ms on average.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Profile of the adopted Lean-SAM2 retention mechanism.}
+\label{tab:efficiency-profile}
+\begin{tabular}{lr}
+\toprule
+Profile quantity & Value \\
+\midrule
+Mean tokens before retention & 18,937 \\
+Mean tokens after retention & 12,018 \\
+Token reduction & 36.53\% \\
+Mean memory-attention input & 12,077 \\
+Mean wall latency per propagated frame & 739.40 ms \\
+Mean memory-attention time & 10.01 ms \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar,width=.86\linewidth,height=5.2cm,xmin=0,xmax=22500,
+ xlabel={Mean retained tokens}, symbolic y coords={After retention,Before retention},ytick=data,
+ nodes near coords, every node near coord/.append style={font=\small,xshift=4pt},
+ bar width=18pt, enlarge y limits=.35]
+\addplot[fill=purple!65] coordinates {(12018,After retention) (18937,Before retention)};
+\end{axis}
+\end{tikzpicture}
+\caption{Selective retention reduces the number of spatial tokens presented to the memory pathway.}
+\label{fig:token-retention}
+\end{figure}
+
+These measurements provide direct evidence for the token-retention mechanism inherited from Lean-SAM2. They do not attribute a separate efficiency gain to CAFE. CAFE enriches the content of the native spatial representation, while Lean-SAM2 determines which spatial locations and historical entries remain available. This distinction is central to the thesis question because it separates the quality of retained evidence from the amount of retained evidence.
+
+\FloatBarrier
+\section{Qualitative Analysis and Segmentation Behaviour}
+\label{sec:qualitative-results}
+
+The quantitative results are complemented by representative visual examples in Appendix~\ref{app:capg}. These examples make the architectural roles accessible and illustrate typical behaviour. They are not used as statistical evidence.
+
+
+
+
+The CAPG examples show how point prompts can add localized foreground and background information to detector-supported initialization. The CAFE examples show the role of multiscale context in the representation passed to decoding and memory writing. The comparative examples show that the proposed system combines current-frame evidence with propagated history, producing a different balance between visible-target overlap and background rejection from the two MedSAM2 baselines.
+
+The false-alarm counts provide a complementary view of this behaviour. Video MedSAM2 produces 192 false alarms, the proposed framework produces 141, and frame-wise MedSAM2 produces 25. Thus, the proposed framework reduces false alarms relative to video MedSAM2 by 51 while improving present-frame Dice by 6.06 percentage points. Frame-wise MedSAM2 remains the strongest of the three at suppressing empty-frame predictions, which is consistent with its independent use of current-frame evidence. Reporting this distinction makes the overlap comparison more informative and avoids reducing video segmentation quality to a single metric.
+
+\FloatBarrier
+\section{Discussion of Architectural Contributions}
+\label{sec:architectural-discussion}
+
+The findings support three complementary roles within the framework. First, CAPG uses hierarchical features to improve automatic target initialization alongside YOLO. Its larger gain on present-frame Dice indicates that the additional point guidance is relevant to establishing the visible target. Second, CAFE enriches the feature content used during mask decoding and memory encoding. It provides fine-grained and contextual information while preserving the native spatial memory layout. Third, Lean-SAM2 provides the token-level memory retention strategy that limits redundant spatial and historical information.
+
+Together, these roles address different forms of information loss. CAPG improves the spatial evidence available at initialization. CAFE improves the representation of current visual evidence. Lean-SAM2 controls which spatial tokens and historical entries remain available for future attention. The complete framework achieves the highest reported overlap in the main comparison, supporting the research direction of combining multiscale representation augmentation with selective memory retention.
+
+The results should be interpreted as evidence about this integrated design within the evaluated PolypGen setting. Table~\ref{tab:overall-results} separates published records, archived comparator records, and the principal comparison so that readers can distinguish contextual evidence from the main evaluation. The panels are presented as method records rather than as a single controlled leaderboard.
+
+\section{Chapter Summary}
+\label{sec:results-summary}
+
+This chapter investigated whether multiscale feature augmentation can improve prompt-based video polyp segmentation within a selective memory architecture. CAPG increased overall Dice by $2.54$ percentage points and present-frame Dice by $5.68$ points relative to the YOLO-only control. The CAFE configuration obtained $70.07\%$ overall Dice and $67.81\%$ present-frame Dice, characterizing the effect of multiscale feature enrichment in the adopted tracker.
+
+The integrated framework achieved $75.92\%$ overall Dice and $73.48\%$ present-frame Dice. These values exceed video MedSAM2 by $8.54$ and $6.06$ percentage points and exceed frame-wise MedSAM2 by $1.11$ and $1.46$ points. The framework produced fewer false alarms than video MedSAM2, while frame-wise MedSAM2 remained strongest for empty-frame rejection.
+
+The efficiency profile measured the inherited Lean-SAM2 mechanism directly. Selective retention reduced the mean memory-bank token count by $36.53\%$, from $18{,}937$ to $12{,}018$ tokens. Taken together, the results support a coherent architectural interpretation. Multiscale features improve prompt acquisition and visual representation, while selective retention determines how much spatial and historical evidence is carried forward.

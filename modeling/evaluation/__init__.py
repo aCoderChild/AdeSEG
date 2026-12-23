@@ -1,5 +1,5 @@
 """Dataset-independent quantitative evaluation helpers."""
 
-from .segmentation_metrics import evaluate_regions
+from .eval import calculate_scores, evaluate_regions
 
-__all__ = ["evaluate_regions"]
+__all__ = ["calculate_scores", "evaluate_regions"]

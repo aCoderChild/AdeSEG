@@ -1,0 +1,52 @@
+%!TEX TS-program = xelatex
+\documentclass[en]{uet-awesome-thesis}
+\input{footage/preamble}
+
+\title{Multi-Scale Feature Augmentation for Efficient Prompt-Based Video
+Polyp Segmentation with MedSAM2}
+\author{Phạm Mai Anh}
+\major{Computer Science}
+\advisor{Lê Đức Trọng}
+\newcommand{\ThesisCoSupervisor}{Đỗ Thành Công}
+\university{University of Engineering and Technology}
+\universitycity{Ha Noi}
+\degreeyear{2026}
+
+\input{frontmatter/glossaries}
+\makeglossaries
+
+\begin{document}
+\pagenumbering{roman}
+\renewcommand{\contentsname}{Table of Contents}
+\hypersetup{pageanchor=false}
+\input{Covers/BiaNgoai}
+\input{Covers/BiaTrong}
+\hypersetup{pageanchor=true}
+\input{Covers/CamDoan}
+\input{Covers/PheDuyet}
+\input{Covers/CamOn}
+\input{Covers/TomTat}
+
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+\input{chapters/Chap0_Intro}
+\input{chapters/Chap1_Background}
+\input{chapters/Chap3_Methodology}
+\input{chapters/Chap4_Results}
+\input{chapters/Chap5_Conclusion}
+
+\clearpage
+\begingroup
+\singlespacing
+\renewcommand{\bibname}{References}
+\phantomsection
+\addcontentsline{toc}{chapter}{References}
+\bibliographystyle{IEEEtran}
+\bibliography{library}
+\endgroup
+
+\appendix
+\input{chapters/App_CAPG}
+\input{chapters/App_Datasets}
+\end{document}

@@ -1,0 +1,110 @@
+% UET thesis formatting for XeLaTeX.
+\usepackage{array}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{longtable}
+\usepackage{placeins}
+\usepackage{indentfirst}
+\usetikzlibrary{positioning}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T5,T1]{fontenc}
+  \usepackage{tgtermes}
+\else
+  \setmainfont{Times New Roman}
+  \usepackage{fix-cm}
+\fi
+\geometry{a4paper,left=3cm,right=2cm,top=2.5cm,bottom=3cm,footskip=30pt}
+\setlength{\headheight}{16pt}
+\setlength{\emergencystretch}{2em}
+\setlength{\parindent}{1cm}
+\setlength{\parskip}{2pt}
+\setstretch{1.05}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+\graphicspath{{figures/}{./}}
+\hypersetup{hidelinks,unicode}
+
+% Chapter headings follow the international-program sample.
+\titleformat{\chapter}[display]
+  {\bfseries\fontsize{14}{16}\selectfont}
+  {\hfill\chaptertitlename\ \thechapter}{12pt}{\centering\MakeUppercase}
+\titlespacing*{\chapter}{0pt}{0pt}{32pt}
+\titleformat{\section}{\bfseries\fontsize{14}{16}\selectfont}{\thesection.}{0.6em}{}
+\titleformat{\subsection}{\bfseries\itshape\fontsize{14}{16}\selectfont}{\thesubsection.}{0.6em}{}
+\titleformat{\subsubsection}{\itshape\fontsize{13}{16}\selectfont}{\thesubsubsection.}{0.6em}{}
+\titlespacing*{\section}{0pt}{9pt plus 3pt minus 2pt}{3pt}
+\titlespacing*{\subsection}{0pt}{7pt plus 3pt minus 2pt}{2pt}
+\titlespacing*{\subsubsection}{0pt}{6pt plus 2pt minus 2pt}{2pt}
+
+% Number figures and tables by chapter, not by section.
+\counterwithout{figure}{section}
+\counterwithout{table}{section}
+\counterwithin{figure}{chapter}
+\renewcommand{\thefigure}{\thechapter-\arabic{figure}}
+\counterwithin{table}{chapter}
+\numberwithin{equation}{chapter}
+\captionsetup[figure]{position=bottom}
+\captionsetup[table]{position=top}
+\captionsetup{font=small,labelfont=bf,labelsep=endash}
+\renewcommand{\listfigurename}{List of Figures}
+\renewcommand{\cftchapfont}{\normalfont}
+\renewcommand{\cftchappagefont}{\normalfont}
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+\renewcommand{\cftsecaftersnum}{.}
+\renewcommand{\cftsubsecaftersnum}{.}
+\setlength{\cftbeforechapskip}{6pt}
+\setlength{\cftfigindent}{0pt}
+\setlength{\cfttabindent}{0pt}
+\renewcommand{\cftfigpresnum}{Figure~}
+\setlength{\cftfignumwidth}{5.4em}
+\renewcommand{\cfttabpresnum}{Table~}
+\setlength{\cfttabnumwidth}{5.1em}
+\cftsetindents{subsubsection}{7em}{3.6em}
+\renewcommand{\cftsubsubsecaftersnum}{.}
+\cftsetpnumwidth{2.5em}
+\providecommand{\bibfont}{}\renewcommand{\bibfont}{\fontsize{13}{16}\selectfont}
+
+% The cover and title page follow UET international-program samples 01 and 02.
+\makeatletter
+\newcommand{\ThesisCover}[1]{%
+  \clearpage\thispagestyle{empty}%
+  \begingroup
+  \singlespacing
+  \null
+  \begin{tikzpicture}[remember picture,overlay]
+    \draw[line width=1.1pt]
+      ([xshift=2.85cm,yshift=-2.35cm]current page.north west)
+      rectangle ([xshift=-2.05cm,yshift=2.35cm]current page.south east);
+    \draw[line width=0.5pt]
+      ([xshift=2.95cm,yshift=-2.45cm]current page.north west)
+      rectangle ([xshift=-2.15cm,yshift=2.45cm]current page.south east);
+    \coordinate (cover-top) at ([xshift=0.4cm]current page.north);
+    \node[anchor=north,align=center,font=\bfseries\fontsize{12}{15}\selectfont]
+      at ([yshift=-3.1cm]cover-top)
+      {VIETNAM NATIONAL UNIVERSITY, HANOI\\\MakeUppercase{\@university}};
+    #1%
+    \node[anchor=south,font=\bfseries\fontsize{12}{15}\selectfont]
+      at ([xshift=0.4cm,yshift=3.9cm]current page.south)
+      {\MakeUppercase{\@universitycity} - \@degreeyear};
+  \end{tikzpicture}%
+  \clearpage
+  \endgroup
+}
+\newcommand{\ThesisCoverAuthor}[1]{%
+  \node[anchor=north,font=\bfseries\fontsize{14}{18}\selectfont]
+    at ([yshift=-#1]cover-top) {\@author};
+}
+\newcommand{\ThesisCoverTitle}[1]{%
+  \node[anchor=north,align=center,text width=13.8cm,
+        font=\bfseries\fontsize{18}{23}\selectfont]
+    at ([yshift=-#1]cover-top) {\MakeUppercase{\@title}};
+}
+\newcommand{\ThesisCoverMajor}{Major: \@major}
+\newcommand{\ThesisAuthor}{\@author}
+\newcommand{\ThesisTitle}{\@title}
+\newcommand{\ThesisAdvisor}{\@advisor}
+\makeatother

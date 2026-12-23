@@ -1,0 +1,69 @@
+{
+  "review_kind": "Historical source-level data-flow and rendered-layout verification for the archived architecture review; the current he5vvpuo CAPG--CAFE figure is documented separately in Chapter 3.",
+  "contributions": {
+    "1": "Early-FPN foreground/background contrast selects automatic point prompts from the provisional mask.",
+    "2": "Memory-to-anchor similarity uses the same memory grid pooled at 1/2/4, with weights 0.5/0.25/0.25.",
+    "3": "Current early-FPN contrast against fixed initial-mask prototypes is halved, area-resized and blended 50/50 with the pooled score.",
+    "4": "Chronological memory retention protects conditioning and reserves insurance capacity; the window replaces fused-tail retention."
+  },
+  "verified_connections": [
+    "The initial automatic mask supplies conditioning state, anchors and early-feature prototypes.",
+    "Image features and the predicted mask supply the memory encoder.",
+    "New memory features and corresponding current early-FPN features supply cached token-relevance scores.",
+    "Cached scores feed TAMP for later reads; the adapter preserves already-queued TARR routing affinity.",
+    "Memory and score writes are consumed on subsequent frames; the figure does not introduce future-label input.",
+    "C1 emits positive/negative point coordinates; add_new_points_or_box(..., clear_old_points=False) retains box prompts for re-decoding. Early FPN tensors guide selection, rather than entering SAM2 prompt_encoder directly.",
+    "Prompt construction internally generates a box-only mask before early-feature point selection; propagation-only runners load the archived final mask via add_new_mask, without rerunning C1."
+  ],
+  "source_sha256": {
+    "modeling/early_feature_prompt.py": "42ad7cfc62296cfe3330d6ed498dd9dfbd6dbb159fbb9e119e5c5ed5cd031ecd",
+    "modeling/prompt_feature_refinement.py": "c8f4156667801eeacdadb9542b6eb5664d01860b0cd6fc2006fc954fb4f6052d",
+    "modeling/lean_multiscale_anchor.py": "017cb250608d13da8c5520558d0b80f21a7274e2e01577ad2a449d5d3929ef19",
+    "modeling/lean_early_contrast_anchor.py": "cd91e86f7831dca16613061f2f9889adb35d57570b9d2bc0dec0cf2d43167451",
+    "modeling/token_memory_window.py": "a6c399b1543dee54c92a3f05d1e809c61455cce48b27ccb7be5e70bcc126755b",
+    "modeling/lean_token_window_storage.py": "2ae8692cd345c4657907954721cb2ee878a4f941d8c3c3f2f2e9649f885563f2",
+    "scripts/export_author_lean_auto_prompt_v1.py": "57b33f8da5d4e9a666cd422591fa279e25b8099ad12ed995f5ff16e4fbd0adb8",
+    "scripts/run_lean_auto_multiscale.py": "80ed01c2afa08cf0b5ae781aa33de168a3a971891dd88fd64f22013bb3c59275"
+  },
+  "presentation": {
+    "overview": "Two external initialization branches (YOLO box and initial-frame early FPN); box-only mask is an internal temporary result inside C1, not a third supplied input.",
+    "detail_figures": [
+      "module_feature_prompts",
+      "module_multiscale_anchors",
+      "module_early_contrast",
+      "module_token_window"
+    ],
+    "guide": "figures/architecture_guide.pdf",
+    "verification": "All five exported figures and their thesis placements rendered and inspected; no overlap, clipped labels, or unresolved references. The overview figure now represents run he5vvpuo and shows CAPG, CAFE, TAMP and TCIM; TARR remains historical evidence for the separate released-architecture comparison.",
+    "layout_reference": {
+      "title": "MedSAM2: Segment Anything in 3D Medical Images and Videos",
+      "url": "https://medsam2.github.io/",
+      "figure": "https://medsam2.github.io/static/1.png",
+      "note": "Original redraw using the shared SAM2 component vocabulary, not a change to a MedSAM2 checkpoint."
+    }
+  },
+  "figure_sha256": {
+    "architecture_overview.pdf": "79bf4132baeb94fb3ccf7e6f630a07d9d8d896a1e2991d420f4c339938ce2594",
+    "architecture_overview.svg": "8a2a6eaf5ef99b3835c6ed38ba4e32db361e70ab5baf9ebe175276eae2eac36e",
+    "architecture_overview.png": "27ab33d90660735f28ad32575f2785d5fc95896046a0ac93a54d44b40f994104",
+    "module_feature_prompts.pdf": "a81f74443b439c59778a58c57e0b6127d1f096b339728fc9bc2ad0e58031c477",
+    "module_feature_prompts.svg": "5e5a84d98bcd977167232f75511d48ffd8cc4b3cd3f81bd7f6b7468d0af0f845",
+    "module_feature_prompts.png": "93ef73cfeca8b6943999b24196ff43288c19f6c306010f33e0da49f87b11b3bd",
+    "module_multiscale_anchors.pdf": "8fe5303c37523eb70a0a88ccb211b07c3f600553ad252375c4a3ef1070642416",
+    "module_multiscale_anchors.svg": "4ab19b6246b22c399d46617a57a8ef7d07323210e759d34441404c9bc3b08f78",
+    "module_multiscale_anchors.png": "5f6efe3f944774bc73b8caa6a9b2b1b1758993148fdd7eb904898ed0cd098f65",
+    "module_early_contrast.pdf": "9ed9b623c05ae7401d8c622500e67c1b0156faa2e08806f387114a6d2636761a",
+    "module_early_contrast.svg": "90d8f4cc33c9acc2fc24972c119d6f525a546b3f507c87de0f706c585b341eee",
+    "module_early_contrast.png": "9bd4c01d87dfeefc6d3734e37ec7b7c188ab8f9862190ec181cbce0cd8b0eea8",
+    "module_token_window.pdf": "add040b2835e31c3730120915c85bf6ea65234e6903483b44827e65bec0650f3",
+    "module_token_window.svg": "532a6d50530e4de9b5be51d09cf41b205b06f6e0e3b27262b6986d1e00c8e746",
+    "module_token_window.png": "837a473e59422740602fc675cb3201a5f0517ccfb6b81dd00fc63357250bd11e"
+  },
+  "prompt_artifact_verification": {
+    "metadata_path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq11/prompt.json",
+    "temporary_mask_path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq11/prompt_provisional_viewport.png",
+    "sha256": "8098ba53cfaf4540036a098b87e26fba47a81d5538cba18f6224389f06accfec",
+    "point_status": "available",
+    "note": "Verified actual saved internal mask; does not imply propagation runner accepts it as external input."
+  }
+}

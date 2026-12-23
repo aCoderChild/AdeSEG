@@ -1,0 +1,81 @@
+{
+  "published_polypgen": {
+    "dataset_paper": "https://www.nature.com/articles/s41597-023-01981-y",
+    "official_repository": "https://github.com/DebeshJha/PolypGen",
+    "transnetr": {
+      "source": "https://proceedings.mlr.press/v227/jha24a/jha24a.pdf",
+      "table": 3,
+      "training": "Kvasir-SEG",
+      "evaluation": "23 PolypGen videos",
+      "mean_dice_percent": {
+        "U-Net": 45.59,
+        "U-Net++": 47.72,
+        "ResU-Net++": 21.05,
+        "HarDNet-MSEG": 46.62,
+        "ColonSegNet": 35.74,
+        "UACANet": 47.48,
+        "UNeXt": 29.98,
+        "TransNetR": 51.68
+      },
+      "pdf_sha256": "2b5b5a013f4edddfbee73de0d5b774626f1391754f71d1807134dffa2481aa61"
+    },
+    "freevps": {
+      "source": "https://arxiv.org/html/2508.19705v1",
+      "table": 1,
+      "evaluation": "23 PolypGen clips, 8037 frames",
+      "rows": [
+        {
+          "method": "QueryNet",
+          "training": "Video + image",
+          "dice_percent": 53.2
+        },
+        {
+          "method": "FreeVPS",
+          "training": "Video",
+          "dice_percent": 54.0
+        },
+        {
+          "method": "FreeVPS",
+          "training": "Video + image",
+          "dice_percent": 61.4
+        },
+        {
+          "method": "FreeVPS + SAM2 fine-tuning",
+          "training": "Video + image",
+          "dice_percent": 65.3
+        }
+      ],
+      "pdf_sha256": "bcbf2440ce44065b974c94c263bcf2e63bb01bf3ab0604c227865461155a6398"
+    }
+  },
+  "local_efficient_sam2": {
+    "status": "No completed cohort result found; three SMR validation attempts stop with repeated-logit mismatch",
+    "search_scope": "Local project and synced AdeSEG Drive; Efficient/SMR filenames and existing saved source receipts",
+    "errors": [
+      {
+        "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/10_efficient_smr_polypgen_mps_v1/validation/error.json",
+        "sha256": "ea76ff071b949dfeb56870a856264b9851e0626d6ea4c9db119214e2f060af42",
+        "error": {
+          "type": "RuntimeError",
+          "message": "Repeated native logits are not bit-identical"
+        }
+      },
+      {
+        "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/10_efficient_smr_polypgen_mps_v1/validation_deterministic/error.json",
+        "sha256": "ea76ff071b949dfeb56870a856264b9851e0626d6ea4c9db119214e2f060af42",
+        "error": {
+          "type": "RuntimeError",
+          "message": "Repeated native logits are not bit-identical"
+        }
+      },
+      {
+        "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/10_efficient_smr_polypgen_mps_v1/validation_metal/error.json",
+        "sha256": "ea76ff071b949dfeb56870a856264b9851e0626d6ea4c9db119214e2f060af42",
+        "error": {
+          "type": "RuntimeError",
+          "message": "Repeated native logits are not bit-identical"
+        }
+      }
+    ]
+  }
+}

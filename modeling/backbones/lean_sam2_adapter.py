@@ -3,16 +3,33 @@ from pathlib import Path
 import subprocess
 
 from modeling.backbones._external_sam2 import external_sam2
-from modeling.memory.spatial_rope import indexed_spatial_rope
-from modeling.memory.spatial_rope_mps import indexed_spatial_rope_mps
-from modeling.memory.mps_pointer_position import blocking_mps_pointer_position
 
 LEAN_AUTHOR_REVISION = "8d1cf2618519d291905d22fe859b8302476d7f50"
 LEAN_MODEL_CONFIG = "configs/sam2.1/sam2.1_hiera_b+.yaml"
+LEAN_TELEMETRY_PATCH_FILES = frozenset({
+    "sam2/modeling/sam2_base.py",
+    "sam2/modeling/cross_frame_merge.py",
+    "sam2/sam2_video_predictor.py",
+    "sam2/sam2_video_predictor_topk_insurance.py",
+})
+LEAN_TELEMETRY_MARKERS = {
+    "sam2/modeling/sam2_base.py": ("current_out[\"predicted_iou\"]",),
+    "sam2/modeling/cross_frame_merge.py": (
+        'prev.get("cafe_memory_rejected", False)',
+    ),
+    "sam2/sam2_video_predictor.py": (
+        '"predicted_iou": predicted_iou',
+        '"object_presence": object_presence',
+    ),
+    "sam2/sam2_video_predictor_topk_insurance.py": (
+        '"predicted_iou": predicted_iou',
+        '"object_presence": object_presence',
+    ),
+}
 
 
 def verify_lean_sam2_repository(repository=None):
-    """Return the pinned, clean Lean-SAM2 checkout used by the adapter."""
+    """Return the pinned Lean-SAM2 checkout and verify its telemetry patch."""
     root = Path(__file__).resolve().parents[2]
     repo = Path(repository) if repository is not None else root / "external/Lean-SAM2"
     repo = repo.expanduser().resolve(strict=True)
@@ -20,7 +37,7 @@ def verify_lean_sam2_repository(repository=None):
         raise ValueError(f"Lean-SAM2 repository is not a Git checkout: {repo}")
     revision = subprocess.check_output(
         ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
-    ).strip()
+    ).rstrip()
     if revision != LEAN_AUTHOR_REVISION:
         raise ValueError(
             f"Lean-SAM2 revision mismatch: expected {LEAN_AUTHOR_REVISION}, got {revision}"
@@ -28,9 +45,25 @@ def verify_lean_sam2_repository(repository=None):
     dirty = subprocess.check_output(
         ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no"],
         text=True,
-    ).strip()
-    if dirty:
-        raise ValueError("Lean-SAM2 checkout has tracked modifications")
+    )
+    dirty_lines = [line for line in dirty.splitlines() if line]
+    if dirty_lines:
+        dirty_files = {
+            line[3:] for line in dirty_lines if len(line) >= 4
+        }
+        unexpected = dirty_files - LEAN_TELEMETRY_PATCH_FILES
+        if unexpected:
+            raise ValueError(
+                "Lean-SAM2 checkout has unexpected tracked modifications: "
+                f"{sorted(unexpected)}"
+            )
+    for relative, markers in LEAN_TELEMETRY_MARKERS.items():
+        source = repo / relative
+        if not source.is_file():
+            raise ValueError(f"Lean-SAM2 telemetry file is missing: {source}")
+        text = source.read_text(encoding="utf8")
+        if any(marker not in text for marker in markers):
+            raise ValueError(f"Lean-SAM2 telemetry patch is incomplete in {relative}")
     required = (repo / "tools/lvos/runner.py", repo / "tools/lvos_inference.py")
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
@@ -89,9 +122,8 @@ def build_lean_sam2_predictor(args, repository=None):
 
 __all__ = [
     "LEAN_AUTHOR_REVISION",
+    "LEAN_TELEMETRY_PATCH_FILES",
+    "LEAN_TELEMETRY_MARKERS",
     "verify_lean_sam2_repository",
     "build_lean_sam2_predictor",
-    "indexed_spatial_rope",
-    "indexed_spatial_rope_mps",
-    "blocking_mps_pointer_position",
 ]

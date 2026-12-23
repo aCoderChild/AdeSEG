@@ -1,0 +1,406 @@
+{
+  "format": "adeseg_capg_evaluation_audit_v1",
+  "scope": "21 PolypGen sequences, excluding sequences 1 and 7",
+  "runtime_policy": {
+    "mode": "yolo_first_capg_recovery",
+    "accepted_initialization": "first YOLO target-class detection with confidence >= 0.70",
+    "ground_truth_used_at_runtime": false,
+    "decoder_quality_used_for_staged_acceptance": false,
+    "yolo_prompt": "box only",
+    "capg_prompt": "points only, used only when no accepted YOLO detection exists"
+  },
+  "detector_audit": {
+    "definition": "foreground box localized when box IoU with the reference bounding box >= 0.50; retrospective only",
+    "frames": 2141,
+    "foreground_frames": 1710,
+    "empty_reference_frames": 431,
+    "detections": 1651,
+    "localized_foreground": {
+      "successes": 1507,
+      "total": 1710,
+      "rate": 0.8812865497076023,
+      "wilson_95_ci": [
+        0.865094703791898,
+        0.8957691399951996
+      ]
+    },
+    "misses": {
+      "successes": 100,
+      "total": 1710,
+      "rate": 0.05847953216374269,
+      "wilson_95_ci": [
+        0.04831605872344862,
+        0.07062228167646144
+      ]
+    },
+    "mislocalized_boxes": {
+      "successes": 103,
+      "total": 1710,
+      "rate": 0.06023391812865497,
+      "wilson_95_ci": [
+        0.04991256217564032,
+        0.07252668548095882
+      ]
+    },
+    "miss_or_mislocalized": {
+      "successes": 203,
+      "total": 1710,
+      "rate": 0.11871345029239766,
+      "wilson_95_ci": [
+        0.10423086000480043,
+        0.13490529620810202
+      ]
+    },
+    "empty_frame_false_positives": {
+      "successes": 41,
+      "total": 431,
+      "rate": 0.0951276102088167,
+      "wilson_95_ci": [
+        0.07089743536226191,
+        0.12651119962277213
+      ]
+    },
+    "localization_threshold_sensitivity": {
+      "0.30": {
+        "mislocalized_boxes": {
+          "successes": 76,
+          "total": 1710,
+          "rate": 0.044444444444444446,
+          "wilson_95_ci": [
+            0.03565563231085003,
+            0.055275450035547236
+          ]
+        },
+        "miss_or_mislocalized": {
+          "successes": 176,
+          "total": 1710,
+          "rate": 0.10292397660818714,
+          "wilson_95_ci": [
+            0.0894006352790703,
+            0.11822735562363029
+          ]
+        }
+      },
+      "0.50": {
+        "mislocalized_boxes": {
+          "successes": 103,
+          "total": 1710,
+          "rate": 0.06023391812865497,
+          "wilson_95_ci": [
+            0.04991256217564032,
+            0.07252668548095882
+          ]
+        },
+        "miss_or_mislocalized": {
+          "successes": 203,
+          "total": 1710,
+          "rate": 0.11871345029239766,
+          "wilson_95_ci": [
+            0.10423086000480043,
+            0.13490529620810202
+          ]
+        }
+      },
+      "0.70": {
+        "mislocalized_boxes": {
+          "successes": 158,
+          "total": 1710,
+          "rate": 0.09239766081871345,
+          "wilson_95_ci": [
+            0.0795707529679008,
+            0.10705179439466518
+          ]
+        },
+        "miss_or_mislocalized": {
+          "successes": 258,
+          "total": 1710,
+          "rate": 0.15087719298245614,
+          "wilson_95_ci": [
+            0.1346959573249401,
+            0.16862349859392917
+          ]
+        }
+      }
+    },
+    "affected_sequences": {
+      "misses": [
+        "seq3",
+        "seq4",
+        "seq9",
+        "seq11",
+        "seq12",
+        "seq13",
+        "seq14",
+        "seq15",
+        "seq18",
+        "seq20",
+        "seq22",
+        "seq23"
+      ],
+      "mislocalized": [
+        "seq2",
+        "seq3",
+        "seq4",
+        "seq8",
+        "seq11",
+        "seq12",
+        "seq13",
+        "seq14",
+        "seq15",
+        "seq18",
+        "seq20"
+      ],
+      "either_failure": [
+        "seq2",
+        "seq3",
+        "seq4",
+        "seq8",
+        "seq9",
+        "seq11",
+        "seq12",
+        "seq13",
+        "seq14",
+        "seq15",
+        "seq18",
+        "seq20",
+        "seq22",
+        "seq23"
+      ]
+    }
+  },
+  "capg_runtime_audit": {
+    "sequences_with_capg_generated": 21,
+    "capg_generation_calls_reconstructed": 35,
+    "yolo_initializations": {
+      "successes": 20,
+      "total": 21,
+      "rate": 0.9523809523809523,
+      "wilson_95_ci": [
+        0.7733063992587743,
+        0.9915440121901737
+      ]
+    },
+    "capg_initializations": {
+      "successes": 1,
+      "total": 21,
+      "rate": 0.047619047619047616,
+      "wilson_95_ci": [
+        0.008455987809826399,
+        0.22669360074122563
+      ]
+    },
+    "detector_recovery_attempts": 1,
+    "capg_recovery_success": {
+      "successes": 1,
+      "total": 1,
+      "rate": 1.0,
+      "wilson_95_ci": [
+        0.20654931437723745,
+        1.0
+      ]
+    },
+    "note": "The recovery denominator is one sequence. This is operational evidence, not a systematic estimate over all detector failures."
+  },
+  "controlled_comparisons": {
+    "box_only_vs_point_only_vs_combined_same_frame": "not available in the saved records",
+    "all_initialization_frames": "not available in the saved records",
+    "reason": "The rollout stores one selected initialization and one propagated result per sequence. Existing point-only and staged runs use different selected frames."
+  },
+  "per_sequence": {
+    "seq2": {
+      "frames": 63,
+      "foreground_frames": 60,
+      "detector_misses": 0,
+      "mislocalized_boxes": 1,
+      "empty_false_positives": 0,
+      "initialization_source": "yolo",
+      "initialization_frame": 0
+    },
+    "seq3": {
+      "frames": 15,
+      "foreground_frames": 15,
+      "detector_misses": 7,
+      "mislocalized_boxes": 6,
+      "empty_false_positives": 0,
+      "initialization_source": "capg",
+      "initialization_frame": 3
+    },
+    "seq4": {
+      "frames": 48,
+      "foreground_frames": 46,
+      "detector_misses": 19,
+      "mislocalized_boxes": 6,
+      "empty_false_positives": 2,
+      "initialization_source": "yolo",
+      "initialization_frame": 12
+    },
+    "seq5": {
+      "frames": 250,
+      "foreground_frames": 199,
+      "detector_misses": 0,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 2,
+      "initialization_source": "yolo",
+      "initialization_frame": 0
+    },
+    "seq6": {
+      "frames": 91,
+      "foreground_frames": 62,
+      "detector_misses": 0,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 2,
+      "initialization_source": "yolo",
+      "initialization_frame": 28
+    },
+    "seq8": {
+      "frames": 73,
+      "foreground_frames": 54,
+      "detector_misses": 0,
+      "mislocalized_boxes": 1,
+      "empty_false_positives": 4,
+      "initialization_source": "yolo",
+      "initialization_frame": 0
+    },
+    "seq9": {
+      "frames": 51,
+      "foreground_frames": 42,
+      "detector_misses": 19,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 2,
+      "initialization_source": "yolo",
+      "initialization_frame": 4
+    },
+    "seq10": {
+      "frames": 25,
+      "foreground_frames": 7,
+      "detector_misses": 0,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 1,
+      "initialization_source": "yolo",
+      "initialization_frame": 3
+    },
+    "seq11": {
+      "frames": 228,
+      "foreground_frames": 136,
+      "detector_misses": 1,
+      "mislocalized_boxes": 2,
+      "empty_false_positives": 9,
+      "initialization_source": "yolo",
+      "initialization_frame": 3
+    },
+    "seq12": {
+      "frames": 250,
+      "foreground_frames": 250,
+      "detector_misses": 2,
+      "mislocalized_boxes": 1,
+      "empty_false_positives": 0,
+      "initialization_source": "yolo",
+      "initialization_frame": 0
+    },
+    "seq13": {
+      "frames": 250,
+      "foreground_frames": 199,
+      "detector_misses": 11,
+      "mislocalized_boxes": 5,
+      "empty_false_positives": 3,
+      "initialization_source": "yolo",
+      "initialization_frame": 1
+    },
+    "seq14": {
+      "frames": 249,
+      "foreground_frames": 200,
+      "detector_misses": 1,
+      "mislocalized_boxes": 1,
+      "empty_false_positives": 1,
+      "initialization_source": "yolo",
+      "initialization_frame": 0
+    },
+    "seq15": {
+      "frames": 116,
+      "foreground_frames": 116,
+      "detector_misses": 18,
+      "mislocalized_boxes": 49,
+      "empty_false_positives": 0,
+      "initialization_source": "yolo",
+      "initialization_frame": 0
+    },
+    "seq16": {
+      "frames": 40,
+      "foreground_frames": 33,
+      "detector_misses": 0,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 1,
+      "initialization_source": "yolo",
+      "initialization_frame": 2
+    },
+    "seq17": {
+      "frames": 63,
+      "foreground_frames": 44,
+      "detector_misses": 0,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 2,
+      "initialization_source": "yolo",
+      "initialization_frame": 9
+    },
+    "seq18": {
+      "frames": 63,
+      "foreground_frames": 56,
+      "detector_misses": 3,
+      "mislocalized_boxes": 26,
+      "empty_false_positives": 1,
+      "initialization_source": "yolo",
+      "initialization_frame": 0
+    },
+    "seq19": {
+      "frames": 56,
+      "foreground_frames": 55,
+      "detector_misses": 0,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 0,
+      "initialization_source": "yolo",
+      "initialization_frame": 0
+    },
+    "seq20": {
+      "frames": 52,
+      "foreground_frames": 31,
+      "detector_misses": 17,
+      "mislocalized_boxes": 5,
+      "empty_false_positives": 2,
+      "initialization_source": "yolo",
+      "initialization_frame": 3
+    },
+    "seq21": {
+      "frames": 56,
+      "foreground_frames": 25,
+      "detector_misses": 0,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 1,
+      "initialization_source": "yolo",
+      "initialization_frame": 3
+    },
+    "seq22": {
+      "frames": 46,
+      "foreground_frames": 44,
+      "detector_misses": 1,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 0,
+      "initialization_source": "yolo",
+      "initialization_frame": 0
+    },
+    "seq23": {
+      "frames": 56,
+      "foreground_frames": 36,
+      "detector_misses": 1,
+      "mislocalized_boxes": 0,
+      "empty_false_positives": 8,
+      "initialization_source": "yolo",
+      "initialization_frame": 1
+    }
+  },
+  "sources": {
+    "detections": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/controlled_fgpi_memory_3ep_20261201/polypgen21_v23_full_yolo_conf025_20261205.jsonl",
+    "detections_sha256": "e102a836bb5eea52a1418daba5eb9b238f2a3dcc87a37c42ce558012e464a3ff",
+    "rollout": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/yolo_first_capg_recovery_20261219/sequence_results.json",
+    "rollout_sha256": "b3f0d6d69b27df0b8a4c76b67627a5249a2ecb1be5a770f5f4337c41331ac1f7"
+  }
+}

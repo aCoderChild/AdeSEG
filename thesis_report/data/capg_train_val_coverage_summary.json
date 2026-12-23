@@ -1,0 +1,130 @@
+{
+  "format": "adeseg_capg_train_val_coverage_summary_v1",
+  "checkpoint": "checkpoints/capg_heatmaps_multiscale_352_bicubic_finetuned_v1.pt",
+  "feature_channels": 352,
+  "polypgen_in_train_or_validation": false,
+  "selector": "eligible heatmap local maxima with spatial NMS",
+  "explicit_five_point_diversity_objective": false,
+  "splits": {
+    "train": {
+      "samples": 1530,
+      "foreground_samples": 1310,
+      "background_samples": 220,
+      "foreground_mean_positive_accuracy": 0.9598473282442749,
+      "foreground_all_five_wrong": 11,
+      "all_five_wrong_foreground_examples": [
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cjyzjzssvd8pq0838f4nolj5l",
+          "source_group": "kvasir_cjyzjzssvd8pq0838f4nolj5l",
+          "mean_positive_agreement": 0.3885838449001312
+        },
+        {
+          "dataset": "CVC-ClinicDB",
+          "image_id": "cvc_585",
+          "source_group": "cvc_sequence_28",
+          "mean_positive_agreement": 0.627651596069336
+        },
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cju5bmhdcafs909878qfzrqzi",
+          "source_group": "kvasir_cju5bmhdcafs909878qfzrqzi",
+          "mean_positive_agreement": 0.9057348728179931
+        },
+        {
+          "dataset": "CVC-ClinicDB",
+          "image_id": "cvc_379",
+          "source_group": "cvc_sequence_18",
+          "mean_positive_agreement": 0.9440744638442993
+        },
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cju18kevfrojc0835bn90f1in",
+          "source_group": "kvasir_cju18kevfrojc0835bn90f1in",
+          "mean_positive_agreement": 0.9505548357963562
+        },
+        {
+          "dataset": "CVC-ClinicDB",
+          "image_id": "cvc_209",
+          "source_group": "cvc_sequence_11",
+          "mean_positive_agreement": 0.9586450815200805
+        },
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cju2wxv0hxs2f09884w48v8fi",
+          "source_group": "kvasir_cju2wxv0hxs2f09884w48v8fi",
+          "mean_positive_agreement": 0.9739003539085388
+        },
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cju32zhbnc1oy0801iyv1ix6p",
+          "source_group": "kvasir_cju32zhbnc1oy0801iyv1ix6p",
+          "mean_positive_agreement": 0.9826455354690552
+        },
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cju2ueb6j5ado0878vf5md13o",
+          "source_group": "kvasir_cju2ueb6j5ado0878vf5md13o",
+          "mean_positive_agreement": 0.9886175036430359
+        },
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cju87kbcen2av0987usezo8kn",
+          "source_group": "kvasir_cju87kbcen2av0987usezo8kn",
+          "mean_positive_agreement": 0.9958086967468261
+        },
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cju1egx9pvz2n0988eoy8jp23",
+          "source_group": "kvasir_cju1egx9pvz2n0988eoy8jp23",
+          "mean_positive_agreement": 0.9979132652282715
+        }
+      ],
+      "feature_manifest_sha256": "62e1f7e373d94ff0dca2d29cca15af2d71281e5ee34138cb5a60866b15b7f346",
+      "source_manifest": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/capg_public_splits_safe_center_v3/capg/capg_train.json",
+      "source_manifest_sha256": "05cfa84f7f23866f17e7496a1f4eb3bb5af18acf87957ce211a84bef9f8f92e9",
+      "foreground_mean_positive_agreement": 0.9856612539746379
+    },
+    "val": {
+      "samples": 191,
+      "foreground_samples": 153,
+      "background_samples": 38,
+      "foreground_mean_positive_accuracy": 0.9751633986928105,
+      "foreground_all_five_wrong": 2,
+      "all_five_wrong_foreground_examples": [
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cju7f900s2o0k08175gl1giid",
+          "source_group": "kvasir_cju7f900s2o0k08175gl1giid",
+          "mean_positive_agreement": 0.9728322863578797
+        },
+        {
+          "dataset": "Kvasir-SEG",
+          "image_id": "cju8b6rp0r5st0850184f79xt",
+          "source_group": "kvasir_cju8b6rp0r5st0850184f79xt",
+          "mean_positive_agreement": 0.9955586910247802
+        }
+      ],
+      "feature_manifest_sha256": "37ceb95ba1dc8f10cde69efdb39f8413c1317d50214993bf2877c7ba1dda2a56",
+      "source_manifest": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/capg_public_splits_safe_center_v3/capg/capg_val.json",
+      "source_manifest_sha256": "4cb48511df297ecc7d7b793a9e6dd30977a383e100de343c21bace62e5e358e2",
+      "foreground_mean_positive_agreement": 0.9933969383925395
+    }
+  },
+  "seq8_diagnostic": {
+    "sequence": "seq8",
+    "frame": 2,
+    "polypgen_in_train_or_validation": false,
+    "positive_points_outside_ground_truth": 5,
+    "positive_points_total": 5,
+    "positive_calibrated_confidences": [
+      0.978,
+      0.978,
+      0.978,
+      0.889,
+      0.375
+    ],
+    "interpretation": "Foreground responses peak outside the held-out reference mask and all five selected positive points miss, including four with high calibrated scores."
+  },
+  "protocol": "Initial screen ran the frozen head with visibility masking disabled and recorded raw agreement scores."
+}

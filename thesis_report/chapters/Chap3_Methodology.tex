@@ -1,0 +1,236 @@
+\chapter{Proposed Architecture}
+\label{chap:method}
+
+This chapter presents the proposed framework for prompt-based video polyp segmentation through multiscale feature augmentation and selective memory retention. The framework uses a frozen SAM~2.1 Hiera-B+ checkpoint and adopts the token-efficient retention strategy of Lean-SAM2~\citep{ravi2024sam2,ouyang2026lean}. It introduces two trainable components, Context-Aware Point Generation (CAPG) and Context-Aware Feature Enrichment (CAFE).
+
+CAPG addresses where the target should be initialized. It uses hierarchical encoder features to generate foreground and background point prompts that complement the external YOLO detector. CAFE addresses what visual information should be represented. It aggregates causal multiscale context and adds a projected update to the backbone coarse feature map before mask decoding and memory encoding. Lean-SAM2 addresses what should be retained by selecting informative spatial tokens and organizing historical entries. The central design principle is therefore to enrich the visual representation supplied to a token-efficient video segmentation architecture while preserving its native spatial memory interface.
+
+\section{System Overview}
+\label{sec:method-overview}
+
+Figure~\ref{fig:architecture-overview} presents the processing order. During target setup, YOLO and CAPG provide separate spatial-prompt candidates. Detector-supported initialization is preferred when a suitable box is available, while CAPG provides a point-based candidate when detector evidence is insufficient. The selected candidate is passed through the native SAM~2 prompt encoder and mask decoder to establish the conditioning mask. During propagation, the tracker reads the current frame together with retained history and predicts the mask for the current target. CAFE enriches the representation used for this prediction and for the corresponding memory write. Lean-SAM2 then determines which spatial tokens and historical entries remain available to later frames.
+
+The proposed architecture separates target initialization, feature construction, and memory retention. CAPG works alongside YOLO as a complementary prompt-acquisition mechanism. CAFE changes the representation from which memory entries are constructed. Lean-SAM2 supplies the inherited token- and history-level retention strategy. This separation allows multiscale feature augmentation to be integrated without introducing additional spatial locations into the native memory write.
+
+\begin{figure}[!p]
+\centering
+\includegraphics[width=.93\linewidth]{architecture_integrated.pdf}
+\caption[Proposed prompt-based video polyp segmentation framework.]{\textbf{Proposed prompt-based video polyp segmentation framework.} The framework has an initialization stage and a repeated propagation stage. At initialization, YOLO or CAPG provides a spatial prompt for mask prediction. For later frames, CAFE enriches multiscale features before decoding and memory writing. Lean-SAM2 retains informative spatial tokens and historical entries for future memory attention~\citep{ravi2024sam2,ouyang2026lean}. The heatmaps and token grids are schematic.}
+\label{fig:architecture-overview}
+\end{figure}
+
+\section{Context-Aware Point Generation}
+\label{sec:method-initialization}
+
+Automatic target initialization is important in prompt-based video segmentation because the initial spatial guidance establishes the identity of the target for subsequent propagation. Bounding-box detectors such as YOLO provide approximate localization~\citep{jocher2023yolov8}, but a box may include surrounding tissue or fail to provide a usable candidate under difficult visual conditions. CAPG supplies complementary point-based evidence without replacing the detector or the native prompt-processing pathway.
+
+\subsection{Hierarchical Feature Extraction}
+
+Let $I_t$ denote a video frame. The frozen hierarchical image encoder produces three feature levels
+\begin{equation}
+    \mathcal{E}_t=\left\{E_t^{(0)},E_t^{(1)},E_t^{(2)}\right\},
+    \label{eq:capg-hierarchy}
+\end{equation}
+where the levels have channel dimensions 32, 64, and 256 in the adopted feature contract. The levels are aligned to the spatial grid of the middle level and concatenated, giving a 352-channel multiscale representation. Higher-resolution levels preserve local structure and boundary information, while the coarser level provides broader contextual evidence.
+
+CAPG applies a learned projection to each aligned level and combines them to produce a common point-prediction representation
+\begin{equation}
+    F_t=\Phi\!\left(E_t^{(0)},E_t^{(1)},E_t^{(2)}\right),
+    \label{eq:capg-fusion}
+\end{equation}
+where $\Phi$ denotes the learned multiscale acquisition head. The operation is performed on frozen encoder features, so CAPG learns task-specific prompt evidence without changing the backbone.
+
+\subsection{Foreground and Background Point Prediction}
+
+The acquisition head produces two response maps
+\begin{equation}
+    A_t^{+}=g_{+}(F_t),\qquad A_t^{-}=g_{-}(F_t),
+    \label{eq:capg-response}
+\end{equation}
+where $A_t^{+}$ estimates foreground support and $A_t^{-}$ estimates safe background support. Their complementary roles provide both inclusion and exclusion information to the prompt encoder.
+
+At inference, the two response maps are converted to mutually compatible scores. Local maxima are ranked by foreground--background agreement and selected with spatial non-maximum suppression. The implementation uses a budget of up to five positive and five negative points. Coordinates are mapped from the feature grid to source-image coordinates and paired with labels in the prompt representation
+\begin{equation}
+    \mathcal{P}_t=\left\{(p_i,l_i)\right\}_{i=1}^{N_p},
+    \qquad l_i\in\{0,1\},
+    \label{eq:capg-prompt}
+\end{equation}
+where $p_i$ is a source-image coordinate and $l_i=1$ denotes a foreground point, while $l_i=0$ denotes a background point. The selector avoids duplicate or spatially redundant points and does not use the reference mask during inference.
+
+\subsection{Staged Target Initialization}
+
+The framework integrates detector-based and point-based initialization through staged selection. For a setup frame, YOLO first provides bounding-box evidence. If an acceptable detector-supported candidate is available, the box is used by the native SAM~2 prompting pathway. Otherwise, CAPG generates a point-based candidate from the frozen hierarchical features. Abstractly,
+\begin{equation}
+ P_{\mathrm{init}}=\begin{cases}
+ P_{\mathrm{box}}, & \text{when an acceptable detector candidate is available},\\
+ P_{\mathrm{point}}, & \text{otherwise, when an acceptable CAPG candidate is available}.
+ \end{cases}
+ \label{eq:staged-initialization}
+\end{equation}
+The two prompt sources are treated as separate alternatives rather than concatenated into a joint prompt. Once an initialization candidate is accepted, its predicted mask establishes the conditioning observation for temporal propagation.
+
+\subsection{CAPG Training Strategy}
+
+CAPG is trained independently from the video tracker using annotated segmentation data. The encoder and native tracker remain frozen. Training targets are generated from the visible foreground mask and a safe surrounding background region. The positive map increases toward the object interior, while the negative map emphasizes background locations outside a safety margin.
+
+The CAPG objective combines weighted pixel-wise supervision, a Dice-style support term, a ranking term that raises target peaks above background peaks, and a conflict penalty that discourages simultaneous activation of the two maps. The trained head is selected using validation loss. This strategy adapts the existing hierarchical representation to endoscopic target initialization without modifying the SAM~2 prompt encoder, mask decoder, or temporal tracker.
+
+\section{Memory-Based Temporal Propagation}
+\label{sec:method-backbone}
+
+After target setup, the tracker processes frames causally. Let $\mathcal{H}_{<t}$ denote the evidence retained before frame $t$, and let $P_{t_0}$ denote the conditioning prompt associated with the setup frame. The prediction is represented as
+\begin{equation}
+ Z_t=f\!\left(I_t,\mathcal{H}_{<t},P_{t_0}\right),\qquad
+ \widehat{Y}_t=\mathbf{1}\!\left[\sigma(Z_t)\geq\tau\right],
+ \qquad t\geq t_a,
+ \label{eq:method-propagation}
+\end{equation}
+where $Z_t$ denotes decoder logits, $\sigma$ is the sigmoid function, $\tau$ is the mask threshold, and $t_a$ is the first frame processed after setup. SAM~2 combines current image features with retrieved memory evidence before decoding the current mask~\citep{ravi2024sam2}.
+
+The predicted mask is also used to form the mask-conditioned observation available to later frames. A memory write therefore affects both current segmentation and future propagation. CAFE is inserted into this pathway so that multiscale context contributes to the current prediction and to the representation supplied to memory encoding.
+
+\section{Context-Aware Feature Enrichment with CAFE}
+\label{sec:method-fusion}
+
+The proposed Context-Aware Feature Enrichment module integrates complementary spatial and contextual information into the backbone coarse feature pathway of SAM~2.1. CAFE is inspired by causal multiscale aggregation in CMSA-Net~\citep{wang2026cmsa}, but it is used here as an adapter around the existing SAM~2.1 and Lean-SAM2 interfaces rather than as a replacement segmentation architecture.
+
+The module has four operations. It constructs causal references, aggregates multiscale context, projects that context into the backbone coarse feature space, and adds the result to the backbone representation. This design distinguishes CAFE from decoder-only feature fusion. The enriched representation is used both for current mask decoding and for the subsequent mask-conditioned memory write.
+
+\subsection{Causal Multiscale Reference Construction}
+
+For the current feature hierarchy $\mathcal{E}_t$, CAFE uses two causal references when available. The first is the conditioned reference associated with target setup, and the second is the latest usable propagated reference. The reference set is written as
+\begin{equation}
+    \mathcal{R}_t=\left\{\mathcal{E}_{t_0},\mathcal{E}_{r(t)}\right\},
+    \label{eq:cafe-references}
+\end{equation}
+where $t_0<t$ and $r(t)<t$. Both references precede the current frame, so the enrichment operation does not access future observations. The conditioned reference provides a stable target representation, while the recent reference captures current appearance changes.
+
+\subsection{Multiscale Context Aggregation}
+
+The current hierarchy and causal references are processed by the adopted CMSA reader
+\begin{equation}
+    C_t=\operatorname{CMSA}\!\left(\mathcal{E}_t,\mathcal{R}_t\right),
+    \label{eq:cafe-cmsa}
+\end{equation}
+where $C_t$ is the aggregated contextual representation. Each feature level is projected to a common 32-channel space before contextual aggregation. The reader uses two references and a causal history policy. Fine-scale features contribute localized structure, deeper features contribute broader context, and the reference features provide complementary temporal evidence.
+
+\subsection{Residual Feature Enrichment}
+
+Let $E_t^{(2)}\in\mathbb{R}^{C\times H\times W}$ denote the backbone coarse feature map. The contextual output is normalized and projected to the backbone channel dimension
+\begin{equation}
+    \Delta_t^{(2)}=P\!\left(\operatorname{GN}(C_t)\right),\qquad
+    \widetilde{E}_t^{(2)}=E_t^{(2)}+\alpha\Delta_t^{(2)},
+    \label{eq:method-cafe-update}
+\end{equation}
+where $\operatorname{GN}$ is parameter-free group normalization, $P$ is the trainable projection, and $\alpha$ is the residual scale. In the reported configuration, $\alpha=1$. The projection is zero-initialized, so the initial adapter output is exactly the backbone coarse representation. Training can therefore learn a contextual update while retaining the pretrained feature pathway as an additive component.
+
+The remaining feature levels retain their native values
+\begin{equation}
+    \widetilde{E}_t^{(0)}=E_t^{(0)},\qquad
+    \widetilde{E}_t^{(1)}=E_t^{(1)}.
+    \label{eq:method-cafe-levels}
+\end{equation}
+Thus, CAFE changes the feature vector associated with each coarse spatial location while preserving the backbone feature hierarchy and grid.
+
+\subsection{Integration with Mask Decoding and Memory Encoding}
+
+The enriched coarse feature map is passed through the native propagation and mask-decoding pathway. It is also supplied to the native mask-conditioned memory encoder with the predicted mask
+\begin{equation}
+    M_t=\operatorname{Enc}_{\mathrm{mem}}\!\left(\widetilde{E}_t^{(2)},\widehat{Y}_t\right),
+    \label{eq:cafe-memory-write}
+\end{equation}
+where $M_t$ denotes the resulting memory entry. Since $\widetilde{E}_t^{(2)}$ has the same spatial dimensions and channel interface as $E_t^{(2)}$, CAFE preserves the native spatial grid supplied to the memory encoder. It does not construct a separate memory grid for each feature scale. Lean-SAM2 can therefore apply its inherited spatial-token and temporal-entry selection to the enriched memory representation.
+
+\subsection{Training Objective and Parameter Optimization}
+\label{sec:method-training-objective}
+
+CAFE is optimized on supervised propagated video frames. The downstream mask objective combines binary cross-entropy on logits with a soft Dice loss. Empty-reference frames are included through the mask objective so that foreground suppression is also supervised. A residual-preservation term constrains the magnitude of the learned update relative to the backbone coarse feature energy
+\begin{equation}
+ \mathcal{L}=\mathcal{L}_{\mathrm{BCE}}+\mathcal{L}_{\mathrm{Dice}}+\lambda\mathcal{L}_{\mathrm{res}},
+ \qquad \lambda=10^{-3},
+ \label{eq:method-cafe-loss}
+\end{equation}
+with
+\begin{equation}
+ \mathcal{L}_{\mathrm{res}}=
+ \frac{\operatorname{mean}\!\left((\Delta_t^{(2)})^2\right)}
+ {\operatorname{mean}\!\left(\operatorname{stopgrad}(E_t^{(2)})^2\right)+\epsilon}.
+ \label{eq:residual-preservation}
+\end{equation}
+This is the mean-squared formulation used by the implementation, with a small denominator floor $\epsilon$ for numerical stability. The CAFE reader's attention parameters remain frozen, as do the SAM~2 encoder, native tracker, prompt encoder, mask decoder, and memory encoder. Only the CAFE adapter projections are optimized. Sequence-consistent brightness, contrast, colour, and occasional blur augmentation expose the adapter to appearance changes while preserving temporal coherence within each training clip.
+
+\begin{table}[!htb]
+\centering
+\small
+\caption{Parameter optimization strategy for CAPG and CAFE.}
+\label{tab:method-parameters}
+\begin{tabular}{p{0.42\textwidth}p{0.22\textwidth}p{0.22\textwidth}}
+\hline
+\textbf{Component} & \textbf{CAPG training} & \textbf{CAFE training} \\ \hline
+SAM~2.1 image encoder & Frozen & Frozen \\
+Native prompt encoder & Frozen & Frozen \\
+Native mask decoder & Frozen & Frozen \\
+Native memory encoder and tracker & Frozen & Frozen \\
+Lean-SAM2 retention & Inherited & Frozen \\
+CAPG acquisition head & Trainable & Not optimized \\
+CAFE projections & Not optimized & Trainable \\
+CMSA attention weights & Not used & Frozen \\
+Group normalization & Not used & Parameter-free \\
+External YOLO detector & Independently prepared & Independently prepared \\ \hline
+\end{tabular}
+\end{table}
+
+\section{Token-Efficient Memory Management}
+\label{sec:method-retention}
+
+Lean-SAM2 supplies the adopted efficiency-oriented memory strategy~\citep{ouyang2026lean}. Its mechanisms separate spatial token selection from temporal memory organization. Target-Anchored Memory Pruning (TAMP) selects spatial locations using target-related importance and foreground-anchor consistency. Temporal Condensation with Insurance Memory (TCIM) organizes historical entries by reducing redundant observations while preserving selected references. Target-Anchored Risk-Aware Routing (TARR) allocates current-frame encoding computation according to target-related spatial information while retaining a full-frame fallback.
+
+For a backbone coarse representation $E_t^{(2)}\in\mathbb{R}^{C\times H\times W}$, the associated spatial-token count before retention is
+\begin{equation}
+    N=H\times W.
+    \label{eq:method-token-grid}
+\end{equation}
+CAFE changes the feature vector at each of these locations but does not change $H$, $W$, or the native memory interface. Lean-SAM2 subsequently determines which locations remain represented and which historical entries are retained. CAFE therefore enriches the representation from which memory tokens are constructed, while Lean-SAM2 controls token and history selection.
+
+This compatibility does not imply that CAFE independently reduces runtime or peak memory. Efficiency claims are reserved for the Lean-SAM2 retention measurements reported in Chapter~\ref{chap:results}. The architectural claim here is that multiscale feature augmentation can be introduced without changing the native spatial memory layout.
+
+\subsection{Target-Anchored Spatial Token Pruning}
+
+TAMP operates within a memory entry rather than treating the complete frame as indivisible. If a frame provides $N$ spatial tokens, TAMP retains a subset
+\begin{equation}
+    S_t\subseteq\{1,2,\ldots,N\},\qquad
+    M_t^{\mathrm{sp}}=\left\{m_{t,i}\mid i\in S_t\right\},
+    \label{eq:tamp-selection}
+\end{equation}
+where $m_{t,i}$ is the memory token at spatial location $i$. The selection prioritizes target-related evidence and reduces background redundancy.
+
+\subsection{Temporal Condensation and Insurance Memory}
+
+TCIM addresses redundancy across historical observations. Consecutive endoscopic frames often contain similar visual information, while older observations can preserve a complementary view of the target. TCIM condenses redundant historical entries and retains selected insurance references so that continuity and temporal diversity are both represented.
+
+\subsection{Target-Anchored Risk-Aware Routing}
+
+TARR addresses redundancy during current-frame visual processing. It routes computation toward target-relevant regions while retaining a full-frame fallback when the target-related route is uncertain. Together, TARR, TAMP, and TCIM provide the inherited efficiency-oriented foundation for the proposed feature-augmentation modules.
+
+\subsection{Compatibility with Multiscale Feature Enrichment}
+
+The integration of CAFE and Lean-SAM2 follows a separation between representation construction and retention. CAFE produces an enriched coarse feature map with the native spatial dimensions. The memory encoder converts this representation and the predicted mask into the existing memory format. Lean-SAM2 then selects spatial tokens and historical entries according to its inherited policy. This arrangement lets the thesis investigate whether richer feature representations can compensate for information loss under selective retention.
+
+\section{Overall Inference Procedure}
+\label{sec:method-inference}
+
+The complete framework processes a video in two stages. First, the system establishes the target using detector-supported or CAPG point-based initialization. Second, it performs causal propagation using CAFE and Lean-SAM2. The procedure is summarized below.
+
+\begin{enumerate}
+    \item Initialize the memory state and target-initialization status.
+    \item For the setup frame, extract hierarchical features with the frozen encoder.
+    \item Obtain detector-supported evidence. If an acceptable detector candidate is unavailable, generate and score CAPG foreground and background points.
+    \item Pass the selected prompt through the native SAM~2 prompt encoder and mask decoder, then establish the conditioning mask and initial memory state.
+    \item For each later frame, extract the current hierarchical features and retrieve the conditioned and latest usable causal references.
+    \item Aggregate the current and reference features with CAFE, compute the residual update, and form the enriched coarse representation.
+    \item Perform memory-conditioned mask decoding and construct the corresponding mask-conditioned memory entry.
+    \item Apply Lean-SAM2 spatial-token pruning, temporal condensation, and routing, then update the available reference state.
+    \item Return the predicted masks for the video sequence.
+\end{enumerate}
+
+This procedure describes the reported architecture at the level of its functional interfaces. Chapter~4 presents the experimental configuration and evaluates the integrated framework on endoscopic video sequences.

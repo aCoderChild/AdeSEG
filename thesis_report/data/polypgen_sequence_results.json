@@ -1,0 +1,1166 @@
+{
+  "scope": "Saved predictions on 21 PolypGen development sequences. Both cropped runs are aligned to the original video manifest by source filename, with each image pairing checked against the cropped pixels. The cropped runs inferred in a different order for 16 sequences.",
+  "reappearance": "First reference-present frame after an empty interval following earlier reference presence. A recovery requires Dice >= 0.50 on that frame. All methods use the same reference events, including events on sequences where initialization failed.",
+  "sources_sha256": {
+    "reference_order": "da5f6a53800100583b4b13047ebf2b3fe5637f9aeb8051dbaabe53898e73919f",
+    "native_prompts": "1be907d1fed5a3fd707e0242af2f31857d5d113ca26c86408c91e59b3f5a5a56",
+    "video_scores": "2034c1a254086b958d25527ca044e300220781688608f643849e9ca37412befd",
+    "framewise_scores": "3e0b047f1f8e4142a4299dcca4a64489dc2699afd2b890c3504ad5d07a3fee99",
+    "archive_scores": "e819ead31a03dfeffe7d9c7f0bcfdbb926392a65fb657b07a9afa7e9706693a4",
+    "learned_scores": "b4acf3db6b69f86bd1c6d5c2afd989ffe75513b436d3f284d0bafe0eb2df4ba3",
+    "cropped_order": "e539e063dd62955c0bb8061bf392935ae03adecd8a0f131d5e2c15dca95f6506"
+  },
+  "per_sequence": {
+    "seq2": {
+      "present_frames": 60,
+      "empty_frames": 3,
+      "reference_order_differs": true,
+      "reappearances": 0,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.9004059173966671,
+          "present_frame_dice": 0.8954262132665005,
+          "false_alarms": 0
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.9146469962917575,
+          "present_frame_dice": 0.9103793461063454,
+          "false_alarms": 0
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.861128074557484,
+          "present_frame_dice": 0.8541844782853582,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.8569833528765736,
+          "present_frame_dice": 0.8498325205204023,
+          "false_alarms": 0
+        }
+      }
+    },
+    "seq3": {
+      "present_frames": 15,
+      "empty_frames": 0,
+      "reference_order_differs": false,
+      "reappearances": 0,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.8479759418026419,
+          "present_frame_dice": 0.8479759418026419,
+          "false_alarms": 0
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.06141783385694915,
+          "present_frame_dice": 0.06141783385694915,
+          "false_alarms": 0
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.613077961624581,
+          "present_frame_dice": 0.613077961624581,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.0,
+          "present_frame_dice": 0.0,
+          "false_alarms": 0
+        }
+      }
+    },
+    "seq4": {
+      "present_frames": 46,
+      "empty_frames": 2,
+      "reference_order_differs": false,
+      "reappearances": 1,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.7928903723387417,
+          "present_frame_dice": 0.8273638667882521,
+          "false_alarms": 2
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.1673366908696669,
+          "present_frame_dice": 0.15287306873356546,
+          "false_alarms": 1
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.737291311206065,
+          "present_frame_dice": 0.769347455171546,
+          "false_alarms": 2
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.33514538798846805,
+          "present_frame_dice": 0.3497169265966623,
+          "false_alarms": 2
+        }
+      }
+    },
+    "seq5": {
+      "present_frames": 199,
+      "empty_frames": 51,
+      "reference_order_differs": true,
+      "reappearances": 4,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.5828070313642898,
+          "present_frame_dice": 0.511064109754133,
+          "false_alarms": 7
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.9301924262750247,
+          "present_frame_dice": 0.917327168687217,
+          "false_alarms": 1
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.8965562020184875,
+          "present_frame_dice": 0.8750706055508637,
+          "false_alarms": 1
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.7895710519958038,
+          "present_frame_dice": 0.7406671507484972,
+          "false_alarms": 1
+        }
+      }
+    },
+    "seq6": {
+      "present_frames": 62,
+      "empty_frames": 29,
+      "reference_order_differs": false,
+      "reappearances": 0,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.8513364849537505,
+          "present_frame_dice": 0.8463164537224402,
+          "false_alarms": 4
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.945143208029791,
+          "present_frame_dice": 0.935613418237274,
+          "false_alarms": 1
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.861082730660922,
+          "present_frame_dice": 0.7961052982281275,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.3011509804123147,
+          "present_frame_dice": 0.40975385834710704,
+          "false_alarms": 27
+        }
+      }
+    },
+    "seq8": {
+      "present_frames": 54,
+      "empty_frames": 19,
+      "reference_order_differs": true,
+      "reappearances": 4,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.6684826744832302,
+          "present_frame_dice": 0.8481339858754778,
+          "false_alarms": 16
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.8874545911171926,
+          "present_frame_dice": 0.88489231762139,
+          "false_alarms": 2
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.6482664893064072,
+          "present_frame_dice": 0.8208046985068097,
+          "false_alarms": 16
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.24598556284451054,
+          "present_frame_dice": 0.03623974236387535,
+          "false_alarms": 3
+        }
+      }
+    },
+    "seq9": {
+      "present_frames": 42,
+      "empty_frames": 9,
+      "reference_order_differs": false,
+      "reappearances": 1,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.7263838354643984,
+          "present_frame_dice": 0.8106089430639124,
+          "false_alarms": 6
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.34012027544510187,
+          "present_frame_dice": 0.24633652494524272,
+          "false_alarms": 2
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.8328329400588786,
+          "present_frame_dice": 0.8208209510238764,
+          "false_alarms": 1
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.8276509406084686,
+          "present_frame_dice": 0.7907189993102832,
+          "false_alarms": 0
+        }
+      }
+    },
+    "seq10": {
+      "present_frames": 7,
+      "empty_frames": 18,
+      "reference_order_differs": true,
+      "reappearances": 0,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.953007262989757,
+          "present_frame_dice": 0.9750259392491321,
+          "false_alarms": 1
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.9528278599763519,
+          "present_frame_dice": 0.9743852142012568,
+          "false_alarms": 1
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.8558488792522142,
+          "present_frame_dice": 0.48517456875790793,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.72,
+          "present_frame_dice": 0.0,
+          "false_alarms": 0
+        }
+      }
+    },
+    "seq11": {
+      "present_frames": 136,
+      "empty_frames": 92,
+      "reference_order_differs": false,
+      "reappearances": 9,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.46075814292050377,
+          "present_frame_dice": 0.7577415925431975,
+          "false_alarms": 90
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.8552777379114087,
+          "present_frame_dice": 0.7794362076750087,
+          "false_alarms": 3
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.3515392600938715,
+          "present_frame_dice": 0.5746393478044316,
+          "false_alarms": 90
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.49804524362663394,
+          "present_frame_dice": 0.17319349666818043,
+          "false_alarms": 2
+        }
+      }
+    },
+    "seq12": {
+      "present_frames": 250,
+      "empty_frames": 0,
+      "reference_order_differs": true,
+      "reappearances": 0,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.45543501103243894,
+          "present_frame_dice": 0.45543501103243894,
+          "false_alarms": 0
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.9369004034778814,
+          "present_frame_dice": 0.9369004034778814,
+          "false_alarms": 0
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.9343127252420874,
+          "present_frame_dice": 0.9343127252420874,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.9332769886977101,
+          "present_frame_dice": 0.9332769886977101,
+          "false_alarms": 0
+        }
+      }
+    },
+    "seq13": {
+      "present_frames": 199,
+      "empty_frames": 51,
+      "reference_order_differs": true,
+      "reappearances": 8,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.20646981862558236,
+          "present_frame_dice": 0.05335404349947531,
+          "false_alarms": 10
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.8435980982892025,
+          "present_frame_dice": 0.8135654501120635,
+          "false_alarms": 2
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.7201094614027748,
+          "present_frame_dice": 0.6986299766366516,
+          "false_alarms": 10
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.6701250654426949,
+          "present_frame_dice": 0.7212626450285111,
+          "false_alarms": 27
+        }
+      }
+    },
+    "seq14": {
+      "present_frames": 200,
+      "empty_frames": 49,
+      "reference_order_differs": true,
+      "reappearances": 5,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.2602610535362788,
+          "present_frame_dice": 0.22902501165266712,
+          "false_alarms": 30
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.8239113829071671,
+          "present_frame_dice": 0.780769671719423,
+          "false_alarms": 0
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.8362811015731089,
+          "present_frame_dice": 0.8311699714585206,
+          "false_alarms": 7
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.6721300823022364,
+          "present_frame_dice": 0.6268019524662842,
+          "false_alarms": 7
+        }
+      }
+    },
+    "seq15": {
+      "present_frames": 116,
+      "empty_frames": 0,
+      "reference_order_differs": true,
+      "reappearances": 0,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.9218647879886911,
+          "present_frame_dice": 0.9218647879886911,
+          "false_alarms": 0
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.8267533461050411,
+          "present_frame_dice": 0.8267533461050411,
+          "false_alarms": 0
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.9056259868620528,
+          "present_frame_dice": 0.9056259868620528,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.9216716240044407,
+          "present_frame_dice": 0.9216716240044407,
+          "false_alarms": 0
+        }
+      }
+    },
+    "seq16": {
+      "present_frames": 33,
+      "empty_frames": 7,
+      "reference_order_differs": true,
+      "reappearances": 1,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.9525910237164242,
+          "present_frame_dice": 0.9728376045047566,
+          "false_alarms": 1
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.9546183929310034,
+          "present_frame_dice": 0.9752950217345495,
+          "false_alarms": 1
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.8794253770232666,
+          "present_frame_dice": 0.9447580327554747,
+          "false_alarms": 3
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.8402866279634413,
+          "present_frame_dice": 0.867014094501141,
+          "false_alarms": 2
+        }
+      }
+    },
+    "seq17": {
+      "present_frames": 44,
+      "empty_frames": 19,
+      "reference_order_differs": true,
+      "reappearances": 3,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.8628107168651941,
+          "present_frame_dice": 0.8717517082388007,
+          "false_alarms": 3
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.9470539436167805,
+          "present_frame_dice": 0.9469181465422084,
+          "false_alarms": 1
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.8245028839861173,
+          "present_frame_dice": 0.8623564020710316,
+          "false_alarms": 5
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.8160161694262479,
+          "present_frame_dice": 0.8502049698603094,
+          "false_alarms": 5
+        }
+      }
+    },
+    "seq18": {
+      "present_frames": 56,
+      "empty_frames": 7,
+      "reference_order_differs": true,
+      "reappearances": 1,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.5963549479527991,
+          "present_frame_dice": 0.5637564593040418,
+          "false_alarms": 1
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.2883610486906564,
+          "present_frame_dice": 0.1994061797769884,
+          "false_alarms": 0
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.4448950673441905,
+          "present_frame_dice": 0.3755069507622143,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.3837416663110645,
+          "present_frame_dice": 0.3602808031713761,
+          "false_alarms": 3
+        }
+      }
+    },
+    "seq19": {
+      "present_frames": 55,
+      "empty_frames": 1,
+      "reference_order_differs": true,
+      "reappearances": 1,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.836259801792164,
+          "present_frame_dice": 0.8332827072792942,
+          "false_alarms": 0
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.8830037691926206,
+          "present_frame_dice": 0.8808765649961228,
+          "false_alarms": 0
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.7917460583673602,
+          "present_frame_dice": 0.8061414412467668,
+          "false_alarms": 1
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.7582059020454573,
+          "present_frame_dice": 0.7719914639008293,
+          "false_alarms": 1
+        }
+      }
+    },
+    "seq20": {
+      "present_frames": 31,
+      "empty_frames": 21,
+      "reference_order_differs": true,
+      "reappearances": 3,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.5896600698673061,
+          "present_frame_dice": 0.34394592364838444,
+          "false_alarms": 1
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.5451305431770567,
+          "present_frame_dice": 0.2692512337163532,
+          "false_alarms": 1
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.5958357555071438,
+          "present_frame_dice": 0.32204707375391867,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.5492845482190949,
+          "present_frame_dice": 0.34073537120622366,
+          "false_alarms": 3
+        }
+      }
+    },
+    "seq21": {
+      "present_frames": 25,
+      "empty_frames": 31,
+      "reference_order_differs": true,
+      "reappearances": 2,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.6818712318944207,
+          "present_frame_dice": 0.7673915594435022,
+          "false_alarms": 12
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.9378230208449225,
+          "present_frame_dice": 0.8607235666926264,
+          "false_alarms": 0
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.8931001230459831,
+          "present_frame_dice": 0.760544275623002,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.8239004531675821,
+          "present_frame_dice": 0.805537015095384,
+          "false_alarms": 5
+        }
+      }
+    },
+    "seq22": {
+      "present_frames": 44,
+      "empty_frames": 2,
+      "reference_order_differs": true,
+      "reappearances": 2,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.673987964468171,
+          "present_frame_dice": 0.7046237810349061,
+          "false_alarms": 2
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.9272578900554442,
+          "present_frame_dice": 0.9239514305125098,
+          "false_alarms": 0
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.8391302514101731,
+          "present_frame_dice": 0.8318179901106354,
+          "false_alarms": 0
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.7979607887459448,
+          "present_frame_dice": 0.8115044609616695,
+          "false_alarms": 1
+        }
+      }
+    },
+    "seq23": {
+      "present_frames": 36,
+      "empty_frames": 20,
+      "reference_order_differs": true,
+      "reappearances": 6,
+      "methods": {
+        "medsam2_video": {
+          "dice": 0.3284785299156025,
+          "present_frame_dice": 0.12207771320204831,
+          "false_alarms": 6
+        },
+        "medsam2_framewise_yolo": {
+          "dice": 0.741243042335878,
+          "present_frame_dice": 0.8474891769669214,
+          "false_alarms": 9
+        },
+        "historical_yolo_recovery": {
+          "dice": 0.6210058947786993,
+          "present_frame_dice": 0.5493425029890877,
+          "false_alarms": 5
+        },
+        "proposed_learned_recovery": {
+          "dice": 0.35714285714285715,
+          "present_frame_dice": 0.0,
+          "false_alarms": 0
+        }
+      }
+    }
+  },
+  "reappearance_events": [
+    {
+      "sequence": "seq4",
+      "reference_frame_index": 19,
+      "source_frame": "1_endocv2021_positive_423.jpg",
+      "dice": {
+        "medsam2_video": 0.9500684193670481,
+        "medsam2_framewise_yolo": 0.9601012759057224,
+        "historical_yolo_recovery": 0.9236933327330842,
+        "proposed_learned_recovery": 0.9224926531534926
+      }
+    },
+    {
+      "sequence": "seq5",
+      "reference_frame_index": 92,
+      "source_frame": "EndoCV2021_seq5_368.jpg",
+      "dice": {
+        "medsam2_video": 0.9587921787521646,
+        "medsam2_framewise_yolo": 0.9539441742404239,
+        "historical_yolo_recovery": 0.9758759669222874,
+        "proposed_learned_recovery": 0.9765854393053429
+      }
+    },
+    {
+      "sequence": "seq5",
+      "reference_frame_index": 118,
+      "source_frame": "EndoCV2021_seq5_472.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.9159265837773831,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq5",
+      "reference_frame_index": 157,
+      "source_frame": "EndoCV2021_seq5_628.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.5241019846549179,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq5",
+      "reference_frame_index": 184,
+      "source_frame": "EndoCV2021_seq5_736.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.8488809438684305,
+        "historical_yolo_recovery": 0.826657733965003,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq8",
+      "reference_frame_index": 20,
+      "source_frame": "3_endocv2021_positive_826.jpg",
+      "dice": {
+        "medsam2_video": 0.673830017969499,
+        "medsam2_framewise_yolo": 0.7266548683095135,
+        "historical_yolo_recovery": 0.40914277985815845,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq8",
+      "reference_frame_index": 47,
+      "source_frame": "3_endocv2021_positive_929.jpg",
+      "dice": {
+        "medsam2_video": 0.43379559239324966,
+        "medsam2_framewise_yolo": 0.9618631019242219,
+        "historical_yolo_recovery": 0.7217909533658798,
+        "proposed_learned_recovery": 0.06890396093326098
+      }
+    },
+    {
+      "sequence": "seq8",
+      "reference_frame_index": 51,
+      "source_frame": "3_endocv2021_positive_965.jpg",
+      "dice": {
+        "medsam2_video": 0.21586939560915872,
+        "medsam2_framewise_yolo": 0.9567505043712172,
+        "historical_yolo_recovery": 0.17318192544612707,
+        "proposed_learned_recovery": 0.630617308526294
+      }
+    },
+    {
+      "sequence": "seq8",
+      "reference_frame_index": 66,
+      "source_frame": "3_endocv2021_positive_1052.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.9334766846936405,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq9",
+      "reference_frame_index": 26,
+      "source_frame": "7_endocv2021_positive_301.jpg",
+      "dice": {
+        "medsam2_video": 0.8134304031294143,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.8987502764875027
+      }
+    },
+    {
+      "sequence": "seq11",
+      "reference_frame_index": 24,
+      "source_frame": "EndoCV2021_seq11_Image_2194921.jpg",
+      "dice": {
+        "medsam2_video": 0.7916642968456734,
+        "medsam2_framewise_yolo": 0.9616357621417253,
+        "historical_yolo_recovery": 0.8884311520062879,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq11",
+      "reference_frame_index": 85,
+      "source_frame": "EndoCV2021_seq11_Image_2197361.jpg",
+      "dice": {
+        "medsam2_video": 0.7227659574468085,
+        "medsam2_framewise_yolo": 0.9120823913589551,
+        "historical_yolo_recovery": 0.061311033608116676,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq11",
+      "reference_frame_index": 97,
+      "source_frame": "EndoCV2021_seq11_Image_2197841.jpg",
+      "dice": {
+        "medsam2_video": 0.8392982456140351,
+        "medsam2_framewise_yolo": 0.8250743310208127,
+        "historical_yolo_recovery": 0.075791550811732,
+        "proposed_learned_recovery": 0.8067185978578384
+      }
+    },
+    {
+      "sequence": "seq11",
+      "reference_frame_index": 129,
+      "source_frame": "EndoCV2021_seq11_Image_2199121.jpg",
+      "dice": {
+        "medsam2_video": 0.9483053748716193,
+        "medsam2_framewise_yolo": 0.8613636363636363,
+        "historical_yolo_recovery": 0.040803503053390144,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq11",
+      "reference_frame_index": 137,
+      "source_frame": "EndoCV2021_seq11_Image_2199441.jpg",
+      "dice": {
+        "medsam2_video": 0.9071513235875148,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.032357884485493926,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq11",
+      "reference_frame_index": 140,
+      "source_frame": "EndoCV2021_seq11_Image_2199561.jpg",
+      "dice": {
+        "medsam2_video": 0.7021791767554479,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.0247428327956662,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq11",
+      "reference_frame_index": 143,
+      "source_frame": "EndoCV2021_seq11_Image_2199681.jpg",
+      "dice": {
+        "medsam2_video": 0.5491105955143079,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.019647249385086087,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq11",
+      "reference_frame_index": 149,
+      "source_frame": "EndoCV2021_seq11_Image_2199921.jpg",
+      "dice": {
+        "medsam2_video": 0.6933888599687663,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.021456133655599372,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq11",
+      "reference_frame_index": 173,
+      "source_frame": "EndoCV2021_seq11_Image_2200881.jpg",
+      "dice": {
+        "medsam2_video": 0.6344564526382708,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.026375331307776844,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq13",
+      "reference_frame_index": 20,
+      "source_frame": "EndoCV2021_seq13_80.jpg",
+      "dice": {
+        "medsam2_video": 0.4715144332515026,
+        "medsam2_framewise_yolo": 0.5795036973188767,
+        "historical_yolo_recovery": 0.1936414447983653,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq13",
+      "reference_frame_index": 32,
+      "source_frame": "EndoCV2021_seq13_128.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.9353701867758907,
+        "historical_yolo_recovery": 0.9403188631125295,
+        "proposed_learned_recovery": 0.9195101652597789
+      }
+    },
+    {
+      "sequence": "seq13",
+      "reference_frame_index": 66,
+      "source_frame": "EndoCV2021_seq13_264.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq13",
+      "reference_frame_index": 85,
+      "source_frame": "EndoCV2021_seq13_340.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.002561497759468505
+      }
+    },
+    {
+      "sequence": "seq13",
+      "reference_frame_index": 105,
+      "source_frame": "EndoCV2021_seq13_420.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.03118560545375194
+      }
+    },
+    {
+      "sequence": "seq13",
+      "reference_frame_index": 113,
+      "source_frame": "EndoCV2021_seq13_452.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.5884968907686188,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.39389258186420073
+      }
+    },
+    {
+      "sequence": "seq13",
+      "reference_frame_index": 184,
+      "source_frame": "EndoCV2021_seq13_736.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.01558103801668314,
+        "proposed_learned_recovery": 0.022326954203560886
+      }
+    },
+    {
+      "sequence": "seq13",
+      "reference_frame_index": 188,
+      "source_frame": "EndoCV2021_seq13_752.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.8679885077856205,
+        "historical_yolo_recovery": 0.9260783583746324,
+        "proposed_learned_recovery": 0.7905431507378505
+      }
+    },
+    {
+      "sequence": "seq14",
+      "reference_frame_index": 31,
+      "source_frame": "EndoCV2021_seq14_124.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.9133570449475448,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq14",
+      "reference_frame_index": 113,
+      "source_frame": "EndoCV2021_seq14_452.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.9224871887987733,
+        "historical_yolo_recovery": 0.90773963441819,
+        "proposed_learned_recovery": 0.7564850808715271
+      }
+    },
+    {
+      "sequence": "seq14",
+      "reference_frame_index": 136,
+      "source_frame": "EndoCV2021_seq14_544.jpg",
+      "dice": {
+        "medsam2_video": 0.031248250881555695,
+        "medsam2_framewise_yolo": 0.9249637067505444,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq14",
+      "reference_frame_index": 178,
+      "source_frame": "EndoCV2021_seq14_712.jpg",
+      "dice": {
+        "medsam2_video": 0.8343544212561019,
+        "medsam2_framewise_yolo": 0.8592018930837905,
+        "historical_yolo_recovery": 0.28975270060076774,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq14",
+      "reference_frame_index": 231,
+      "source_frame": "EndoCV2021_seq14_924.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.901574102473806,
+        "historical_yolo_recovery": 0.9102778176543033,
+        "proposed_learned_recovery": 0.9042932227258386
+      }
+    },
+    {
+      "sequence": "seq16",
+      "reference_frame_index": 15,
+      "source_frame": "seq1_C6_150.jpg",
+      "dice": {
+        "medsam2_video": 0.8867645063701172,
+        "medsam2_framewise_yolo": 0.9602152261295893,
+        "historical_yolo_recovery": 0.9450225327296685,
+        "proposed_learned_recovery": 0.9021657489302166
+      }
+    },
+    {
+      "sequence": "seq17",
+      "reference_frame_index": 43,
+      "source_frame": "seq2_C6_516.jpg",
+      "dice": {
+        "medsam2_video": 0.97189748483745,
+        "medsam2_framewise_yolo": 0.9568220411745626,
+        "historical_yolo_recovery": 0.9412944716502448,
+        "proposed_learned_recovery": 0.9369362251280633
+      }
+    },
+    {
+      "sequence": "seq17",
+      "reference_frame_index": 46,
+      "source_frame": "seq2_C6_552.jpg",
+      "dice": {
+        "medsam2_video": 0.42685551048563053,
+        "medsam2_framewise_yolo": 0.8359901631425246,
+        "historical_yolo_recovery": 0.3333863882345451,
+        "proposed_learned_recovery": 0.3306838656185723
+      }
+    },
+    {
+      "sequence": "seq17",
+      "reference_frame_index": 48,
+      "source_frame": "seq2_C6_576.jpg",
+      "dice": {
+        "medsam2_video": 0.979626565268927,
+        "medsam2_framewise_yolo": 0.9736048802487598,
+        "historical_yolo_recovery": 0.9541819780005127,
+        "proposed_learned_recovery": 0.9487190501027828
+      }
+    },
+    {
+      "sequence": "seq18",
+      "reference_frame_index": 55,
+      "source_frame": "seq3_C6_660.jpg",
+      "dice": {
+        "medsam2_video": 0.6144397386111665,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.6022816232310729,
+        "proposed_learned_recovery": 0.574583922655145
+      }
+    },
+    {
+      "sequence": "seq19",
+      "reference_frame_index": 53,
+      "source_frame": "seq4_C6_636.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.8986286341195832,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq20",
+      "reference_frame_index": 18,
+      "source_frame": "seq5_C6_360.jpg",
+      "dice": {
+        "medsam2_video": 0.7938526762056174,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq20",
+      "reference_frame_index": 20,
+      "source_frame": "seq5_C6_400.jpg",
+      "dice": {
+        "medsam2_video": 0.525557513985746,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq20",
+      "reference_frame_index": 51,
+      "source_frame": "seq5_C6_1020.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq21",
+      "reference_frame_index": 10,
+      "source_frame": "seq6_C6_120.jpg",
+      "dice": {
+        "medsam2_video": 0.9704030832279207,
+        "medsam2_framewise_yolo": 0.9666260881549027,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq21",
+      "reference_frame_index": 12,
+      "source_frame": "seq6_C6_144.jpg",
+      "dice": {
+        "medsam2_video": 0.7993290674524655,
+        "medsam2_framewise_yolo": 0.9343056385199304,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq22",
+      "reference_frame_index": 2,
+      "source_frame": "seq7_C6_60.jpg",
+      "dice": {
+        "medsam2_video": 0.8687249587555974,
+        "medsam2_framewise_yolo": 0.8951811466760464,
+        "historical_yolo_recovery": 0.832836377189713,
+        "proposed_learned_recovery": 0.8321208729714605
+      }
+    },
+    {
+      "sequence": "seq22",
+      "reference_frame_index": 37,
+      "source_frame": "seq7_C6_1110.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.9377626159670508,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq23",
+      "reference_frame_index": 8,
+      "source_frame": "seq8_C6_640.jpg",
+      "dice": {
+        "medsam2_video": 0.004309500489715965,
+        "medsam2_framewise_yolo": 0.0,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq23",
+      "reference_frame_index": 12,
+      "source_frame": "seq8_C6_960.jpg",
+      "dice": {
+        "medsam2_video": 0.7462911112039784,
+        "medsam2_framewise_yolo": 0.890534460725102,
+        "historical_yolo_recovery": 0.8633329179499047,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq23",
+      "reference_frame_index": 25,
+      "source_frame": "seq8_C6_2000.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.8859844724035222,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq23",
+      "reference_frame_index": 35,
+      "source_frame": "seq8_C6_2800.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.910842100206562,
+        "historical_yolo_recovery": 0.9256163118383972,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq23",
+      "reference_frame_index": 39,
+      "source_frame": "seq8_C6_3120.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.8849044719714466,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    },
+    {
+      "sequence": "seq23",
+      "reference_frame_index": 44,
+      "source_frame": "seq8_C6_3520.jpg",
+      "dice": {
+        "medsam2_video": 0.0,
+        "medsam2_framewise_yolo": 0.9631388153157002,
+        "historical_yolo_recovery": 0.0,
+        "proposed_learned_recovery": 0.0
+      }
+    }
+  ]
+}

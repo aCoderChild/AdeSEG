@@ -1,0 +1,540 @@
+{
+  "scope": "Existing saved score records only; no inference or label files opened. Present-frame CSV join uses exact sequence/source filename and ordinal records.",
+  "cohorts": {
+    "cohort21": {
+      "sam21": {
+        "sequence_dice": 0.7057176651331354,
+        "frame_dice": 0.7293355544569852,
+        "sequences": 21,
+        "present_frames": 1683
+      },
+      "lean": {
+        "sequence_dice": 0.7420711278676757,
+        "frame_dice": 0.7724952855474401,
+        "sequences": 21,
+        "present_frames": 1683
+      },
+      "samurai": {
+        "sequence_dice": 0.7535849100865225,
+        "frame_dice": 0.7777161179918175,
+        "sequences": 21,
+        "present_frames": 1683
+      },
+      "sam2long": {
+        "sequence_dice": 0.737678916308422,
+        "frame_dice": 0.762520643236867,
+        "sequences": 21,
+        "present_frames": 1683
+      }
+    },
+    "common20": {
+      "sam21": {
+        "sequence_dice": 0.7379870386326678,
+        "frame_dice": 0.7439586224201437,
+        "sequences": 20,
+        "present_frames": 1647
+      },
+      "lean": {
+        "sequence_dice": 0.77730505368352,
+        "frame_dice": 0.7885631035582958,
+        "sequences": 20,
+        "present_frames": 1647
+      },
+      "samurai": {
+        "sequence_dice": 0.7791005920940323,
+        "frame_dice": 0.7893979725941233,
+        "sequences": 20,
+        "present_frames": 1647
+      },
+      "sam2long": {
+        "sequence_dice": 0.7720366200986595,
+        "frame_dice": 0.7780833930233849,
+        "sequences": 20,
+        "present_frames": 1647
+      },
+      "framewise_yolo": {
+        "sequence_dice": 0.7132287227266348,
+        "frame_dice": 0.7979275474288171,
+        "sequences": 20,
+        "present_frames": 1647
+      },
+      "cmsa": {
+        "sequence_dice": 0.6923222705773571,
+        "frame_dice": 0.6703769616833868,
+        "sequences": 20,
+        "present_frames": 1647
+      }
+    }
+  },
+  "per_sequence": {
+    "seq2": {
+      "present_frames": 59,
+      "sam21": 0.8981309978577198,
+      "lean": 0.8978170713069275,
+      "samurai": 0.8980744163819321,
+      "sam2long": 0.8981809291755335,
+      "framewise_yolo": 0.9105459875632257,
+      "cmsa": 0.8149984674839641
+    },
+    "seq3": {
+      "present_frames": 14,
+      "sam21": 0.8617571976472131,
+      "lean": 0.8596270502883278,
+      "samurai": 0.8619359299455664,
+      "sam2long": 0.8672840954327903,
+      "framewise_yolo": 6.0511467966480817e-05,
+      "cmsa": 0.6485783658404467
+    },
+    "seq4": {
+      "present_frames": 36,
+      "sam21": 0.7767979117149612,
+      "lean": 0.7739457529456532,
+      "samurai": 0.7778098974346835,
+      "sam2long": 0.772834997110279,
+      "framewise_yolo": 0.19533781004844475,
+      "cmsa": 0.7791456937585869
+    },
+    "seq5": {
+      "present_frames": 198,
+      "sam21": 0.8804661735671451,
+      "lean": 0.872007042064351,
+      "samurai": 0.9104489667380387,
+      "sam2long": 0.8705376026239394,
+      "framewise_yolo": 0.9170216696780625,
+      "cmsa": 0.8196992628654589
+    },
+    "seq6": {
+      "present_frames": 62,
+      "sam21": 0.8445769343208441,
+      "lean": 0.8491165640989922,
+      "samurai": 0.845771318162339,
+      "sam2long": 0.840423093376024,
+      "framewise_yolo": 0.935613418237274,
+      "cmsa": 0.8439289706041831
+    },
+    "seq8": {
+      "present_frames": 53,
+      "sam21": 0.2473322536151181,
+      "lean": 0.8528282913883394,
+      "samurai": 0.8521673926582165,
+      "sam2long": 0.8507851665392605,
+      "framewise_yolo": 0.8854828643701373,
+      "cmsa": 0.5694527435367364
+    },
+    "seq9": {
+      "present_frames": 39,
+      "sam21": 0.9081030659393807,
+      "lean": 0.9055665048490211,
+      "samurai": 0.9087773778973275,
+      "sam2long": 0.9073666617525223,
+      "framewise_yolo": 0.2652854884025691,
+      "cmsa": 0.5063277223727772
+    },
+    "seq10": {
+      "present_frames": 7,
+      "sam21": 0.9173346385729416,
+      "lean": 0.9149400587761828,
+      "samurai": 0.9165469593090041,
+      "sam2long": 0.9172564663903643,
+      "framewise_yolo": 0.9743852142012568,
+      "cmsa": 0.9359450993359887
+    },
+    "seq11": {
+      "present_frames": 135,
+      "sam21": 0.2737819324700908,
+      "lean": 0.27301028988785725,
+      "samurai": 0.2729336361246895,
+      "sam2long": 0.27261137794973905,
+      "framewise_yolo": 0.785209809213342,
+      "cmsa": 0.5125146132816994
+    },
+    "seq12": {
+      "present_frames": 249,
+      "sam21": 0.9443738995649891,
+      "lean": 0.9445079135366747,
+      "samurai": 0.9486895467765041,
+      "sam2long": 0.9437741251129325,
+      "framewise_yolo": 0.9367426960576773,
+      "cmsa": 0.5790300500539741
+    },
+    "seq13": {
+      "present_frames": 198,
+      "sam21": 0.6992090311019499,
+      "lean": 0.7507553392319726,
+      "samurai": 0.7049067497605966,
+      "sam2long": 0.6968937905594521,
+      "framewise_yolo": 0.8129302718214012,
+      "cmsa": 0.5707498651307866
+    },
+    "seq14": {
+      "present_frames": 199,
+      "sam21": 0.6769903017781566,
+      "lean": 0.8416991707086274,
+      "samurai": 0.8456928629529787,
+      "sam2long": 0.8244136363288314,
+      "framewise_yolo": 0.7797425641774671,
+      "cmsa": 0.6349446544920018
+    },
+    "seq15": {
+      "present_frames": 115,
+      "sam21": 0.9148278380285446,
+      "lean": 0.9119764580391001,
+      "samurai": 0.9211364669454927,
+      "sam2long": 0.914923100441743,
+      "framewise_yolo": 0.8254817567595508,
+      "cmsa": 0.866022311314504
+    },
+    "seq16": {
+      "present_frames": 33,
+      "sam21": 0.8998609860710709,
+      "lean": 0.8662472568313676,
+      "samurai": 0.9004022356038507,
+      "sam2long": 0.9009368093571763,
+      "framewise_yolo": 0.9752950217345495,
+      "cmsa": 0.9185840842219694
+    },
+    "seq17": {
+      "present_frames": 43,
+      "sam21": 0.899843495095073,
+      "lean": 0.8710518041488652,
+      "samurai": 0.899089905343839,
+      "sam2long": 0.8836484213620561,
+      "framewise_yolo": 0.9484815653634648,
+      "cmsa": 0.851247330675156
+    },
+    "seq18": {
+      "present_frames": 55,
+      "sam21": 0.44485249076304717,
+      "lean": 0.5025497079988326,
+      "samurai": 0.44805882705357636,
+      "sam2long": 0.43451036741924837,
+      "framewise_yolo": 0.18843362440128264,
+      "cmsa": 0.4882948714044589
+    },
+    "seq19": {
+      "present_frames": 54,
+      "sam21": 0.8237816530524298,
+      "lean": 0.8274615214033626,
+      "samurai": 0.8409841797411826,
+      "sam2long": 0.8236905857007649,
+      "framewise_yolo": 0.8797593490217149,
+      "cmsa": 0.8226024568255345
+    },
+    "seq20": {
+      "present_frames": 31,
+      "sam21": 0.18674360528073103,
+      "lean": 0.18833297133390414,
+      "samurai": 0.18033170781088717,
+      "sam2long": 0.1653052167709403,
+      "framewise_yolo": 0.2692512337163532,
+      "cmsa": 0.295600143575087
+    },
+    "seq21": {
+      "present_frames": 24,
+      "sam21": 0.7574412195462291,
+      "lean": 0.7489420574368865,
+      "samurai": 0.7582355360228006,
+      "sam2long": 0.7524952758619471,
+      "framewise_yolo": 0.8558993541847677,
+      "cmsa": 0.6107667491564645
+    },
+    "seq22": {
+      "present_frames": 43,
+      "sam21": 0.9035351466657204,
+      "lean": 0.893718247395155,
+      "samurai": 0.890017929217139,
+      "sam2long": 0.9028606827076449,
+      "framewise_yolo": 0.9236142441121897,
+      "cmsa": 0.7780119556173635
+    },
+    "seq23": {
+      "present_frames": 36,
+      "sam21": 0.060330195142486207,
+      "lean": 0.03739261155078864,
+      "samurai": 0.24327126993632822,
+      "sam2long": 0.05052484050367239,
+      "framewise_yolo": 0.8474891769669214,
+      "cmsa": null
+    }
+  },
+  "project_window_ms_12": {
+    "sequences": [
+      "seq6",
+      "seq8",
+      "seq10",
+      "seq11",
+      "seq16",
+      "seq17",
+      "seq18",
+      "seq19",
+      "seq20",
+      "seq21",
+      "seq22",
+      "seq23"
+    ],
+    "present_frames": 576,
+    "methods": {
+      "native": {
+        "patient_macro_dice": 0.6049512125496485,
+        "frame_weighted_dice": 0.5402527798155666,
+        "present_frames": 576,
+        "empty_frames": 184,
+        "false_alarms": 137
+      },
+      "lean": {
+        "patient_macro_dice": 0.6593192166083489,
+        "frame_weighted_dice": 0.5991692060625058,
+        "present_frames": 576,
+        "empty_frames": 184,
+        "false_alarms": 137
+      },
+      "samurai": {
+        "patient_macro_dice": 0.6706509080819877,
+        "frame_weighted_dice": 0.6078325633825674,
+        "present_frames": 576,
+        "empty_frames": 184,
+        "false_alarms": 159
+      },
+      "sam2long": {
+        "patient_macro_dice": 0.6495873586615698,
+        "frame_weighted_dice": 0.5908899088927841,
+        "present_frames": 576,
+        "empty_frames": 184,
+        "false_alarms": 132
+      }
+    }
+  },
+  "window_ablation_4": {
+    "seq8": {
+      "present_frames": 53,
+      "without_window": 0.8528259555441766,
+      "with_window": 0.8525160848828498,
+      "max_spatial_insurance_tokens": 16384,
+      "evictions": 66
+    },
+    "seq11": {
+      "present_frames": 135,
+      "without_window": 0.27301007800775645,
+      "with_window": 0.27251777100628205,
+      "max_spatial_insurance_tokens": 16384,
+      "evictions": 219
+    },
+    "seq20": {
+      "present_frames": 31,
+      "without_window": 0.18834334382679715,
+      "with_window": 0.18834332292142433,
+      "max_spatial_insurance_tokens": 16384,
+      "evictions": 32
+    },
+    "seq23": {
+      "present_frames": 36,
+      "without_window": 0.037219964596661465,
+      "with_window": 0.17681272980549734,
+      "max_spatial_insurance_tokens": 16384,
+      "evictions": 49
+    }
+  },
+  "framewise_saved_all_frame_statistics": {
+    "sequences": 23,
+    "frames": 2225,
+    "all_frame_dice": 0.8300049698179908,
+    "all_sequence_dice": 0.7700031522346478
+  },
+  "efficient_attempt_errors": {
+    "validation": {
+      "type": "RuntimeError",
+      "message": "Repeated native logits are not bit-identical"
+    },
+    "validation_deterministic": {
+      "type": "RuntimeError",
+      "message": "Repeated native logits are not bit-identical"
+    },
+    "validation_metal": {
+      "type": "RuntimeError",
+      "message": "Repeated native logits are not bit-identical"
+    }
+  },
+  "qualifications": {
+    "cmsa": "Unprompted historical clips; released normalization; seq23 excluded for historical inset geometry; archived source-image hashes unavailable.",
+    "framewise_yolo": "One detector box per image; historical checkpoint/detector/preprocessing provenance not established by CSV; common20 is aligned by frame identities and saved present flags, not a new model run.",
+    "sam2long": "Offline final-path selection; not an online streaming result.",
+    "lean": "Released Lean mechanisms and MPS compatibility adjustments; no project token window or pooled-anchor adapter in the 74.21% run.",
+    "project_window_ms": "Separate completed subset experiments; 16384 spatial+insurance feature entries, 3072 reserve, pooled score weights 0.5/0.25/0.25; not full early/deep learned feature fusion.",
+    "seq23": "Archived baseline and newly exported author Lean prompts differ by one binary pixel, as recorded in native21 aggregate."
+  },
+  "sources": {
+    "automatic_18": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/contrast_refinement_v1/additional_author_comparator_v2_01_uxztj/scores/results.json",
+      "sha256": "bf2443e2b1e7d949f92fd58de89f7e6e711621dc6a1e543e84c03eb650cdbe82",
+      "bytes": 2363762
+    },
+    "automatic_priority_3": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/sam2long_automatic_priority_v1/four_system_report_attempt01/results.json",
+      "sha256": "97c3aafe131a27a2e4213a7155a283acd0dbef10d617610ec677b0adbabd1edd",
+      "bytes": 262689
+    },
+    "lean_21": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/contrast_refinement_v1/author_lean_automatic_mps_v1_dw8pj78c/scores/results.json",
+      "sha256": "e013f478d3068b4c442fc5f44091b08bbbb09e893f5ae22e49609b1f2274387f",
+      "bytes": 1011497
+    },
+    "native_21_aggregate": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/historical_native21_existing_scores_aggregate_v1_20261116a.json",
+      "sha256": "02e8a1f116a95b587273306554f38eb26b3327cf71cade5c1ec9ad2751ad1ac2",
+      "bytes": 11681
+    },
+    "cmsa_20": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/cmsa_net_polypgen_v1/automatic_target_cohort_v3_scores_attempt01/results.json",
+      "sha256": "6a064c6af77b9c84bb66d8d4d848da8b846b8c4583212c3bdc8036a156eac41b",
+      "bytes": 950422
+    },
+    "project_available": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/contrast_refinement_v1/all_23_direct_prompt_comparison_v1_attempt01/results.json",
+      "sha256": "a821d86683c302aca48248926407f3acdac1ddd14c433c5400f0cf99ca94f359",
+      "bytes": 35405
+    },
+    "window_4": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/lean_token_window_candidate_v1/audited_four_attempt01/results.json",
+      "sha256": "151323b2f1c63f70082033122c2d8c942d0812cd19c96461abc3b026820283d2",
+      "bytes": 171703
+    },
+    "framewise_yolo_csv": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/MedSAM2_frame/MedSAM2_frame_yolov8_boxes/evaluation/metrics_per_frame.csv",
+      "sha256": "3e0b047f1f8e4142a4299dcca4a64489dc2699afd2b890c3504ad5d07a3fee99",
+      "bytes": 427790
+    },
+    "framewise_yolo_sequence_csv": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/MedSAM2_frame/MedSAM2_frame_yolov8_boxes/evaluation/metrics_per_sequence.csv",
+      "sha256": "3bf78532d54a02521231502bcbbb9bbff280f37ed3e8df0cb60eb5cf90351517",
+      "bytes": 4906
+    },
+    "framewise_yolo_stats_csv": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/MedSAM2_frame/MedSAM2_frame_yolov8_boxes/evaluation/metrics_stats.csv",
+      "sha256": "736f5d2c8ad16550e629a4541fc96998678d95ec73c0f7338ce97f642101ae1e",
+      "bytes": 1641
+    },
+    "frames_seq2": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq2/frames.json",
+      "sha256": "c9c4e3af0274826094fd4e1b0d287e13d96ff6f1f7a75eccac8f623b518e31d0",
+      "bytes": 23068
+    },
+    "frames_seq3": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq3/frames.json",
+      "sha256": "2e9a27d801c7fdfc483fd326027ee1d0d8b1148584dcf8115ef36f059eb502b3",
+      "bytes": 5458
+    },
+    "frames_seq4": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq4/frames.json",
+      "sha256": "b4b8145834fe25a5ac66020671d02deaf2b5405d48225ce2331ed08416d19ae9",
+      "bytes": 17503
+    },
+    "frames_seq5": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq5/frames.json",
+      "sha256": "15fab0a601bc79344be5acc7d5c32bce2ef24128fbe0ee75fad6a88208d3b800",
+      "bytes": 88477
+    },
+    "frames_seq6": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq6/frames.json",
+      "sha256": "0704ffc8b013489fc2eb297d190295e0dc79fe9734ef2021191081ea3c89a024",
+      "bytes": 33380
+    },
+    "frames_seq8": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq8/frames.json",
+      "sha256": "8742671a240fbeaf16a5df78e09b357839e5b0141fcf5f447fa8b2f2bd5cccb1",
+      "bytes": 26664
+    },
+    "frames_seq9": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq9/frames.json",
+      "sha256": "b5740083b7da41c4a2631c2dbed06cab1cc43bfdf6676776f9471e56fb1e5e21",
+      "bytes": 18598
+    },
+    "frames_seq10": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq10/frames.json",
+      "sha256": "e808d1ae983f42bd59a39f07aab29f87ddeb6815eafb442bc477ad02e212f8d1",
+      "bytes": 9180
+    },
+    "frames_seq11": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq11/frames.json",
+      "sha256": "3a4b887a2521fa86b66475ec1dd3eb36939bde62f6b0411122bc73752200a330",
+      "bytes": 86195
+    },
+    "frames_seq12": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq12/frames.json",
+      "sha256": "3a88fd4fcfbb53eb61473fa3c84fa990f59cfd7ee13bd8b364811567e82cf6c5",
+      "bytes": 89477
+    },
+    "frames_seq13": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq13/frames.json",
+      "sha256": "f31193bf0eec5e81e6552ef47fe348195e512c3302fb2aa49eb0239615b4cff5",
+      "bytes": 89477
+    },
+    "frames_seq14": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq14/frames.json",
+      "sha256": "195acac38551837183f81480cbf59a79d5488a0f0ff1601f2d145974465cf35c",
+      "bytes": 89118
+    },
+    "frames_seq15": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq15/frames.json",
+      "sha256": "8e5af9f3b3b030ea2cd4564c7cf66e08200c46a0b3d53d46bc6d81e63a60cd73",
+      "bytes": 41371
+    },
+    "frames_seq16": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq16/frames.json",
+      "sha256": "4ed4f918c2a53e3316f8b8050465fd2241a498eedf3c725b173c075eb9e3b536",
+      "bytes": 13521
+    },
+    "frames_seq17": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq17/frames.json",
+      "sha256": "3990c63339b7efcacca5e42d1441d6d83982379f978c8390b19a59dfb5e33b73",
+      "bytes": 21320
+    },
+    "frames_seq18": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq18/frames.json",
+      "sha256": "558eebac0b1383a03a6d4a9871ad44f8ad88e87e15cc6f23e44cbdcecc05173f",
+      "bytes": 21320
+    },
+    "frames_seq19": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq19/frames.json",
+      "sha256": "aadfe52cebd970eb6257cb9ba6c91c9729a7df041c5d463a939bb0845d1899fc",
+      "bytes": 18947
+    },
+    "frames_seq20": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq20/frames.json",
+      "sha256": "9808fc2c85e32eb3a217b366d32821a0972095835e9c0ccbc18af4a2e16329cb",
+      "bytes": 17603
+    },
+    "frames_seq21": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq21/frames.json",
+      "sha256": "cd709933ad2a014debfb841cc5c72e80da3dd1709a5aa3f4b36c6dba583305c5",
+      "bytes": 18947
+    },
+    "frames_seq22": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq22/frames.json",
+      "sha256": "dd444d7b4793ee8c8967d5f0546aba78f0dbe75dff93fcc311381f3090be57bf",
+      "bytes": 15591
+    },
+    "frames_seq23": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/author_lean_auto_prompt_batch_v1_20261116a/seq23/frames.json",
+      "sha256": "d123538c98b6d6b91573e1794cd5b942db75fab61b9c6cf8547b75be020b1b85",
+      "bytes": 19047
+    },
+    "efficient_validation": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/10_efficient_smr_polypgen_mps_v1/validation/error.json",
+      "sha256": "ea76ff071b949dfeb56870a856264b9851e0626d6ea4c9db119214e2f060af42",
+      "bytes": 84
+    },
+    "efficient_validation_deterministic": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/10_efficient_smr_polypgen_mps_v1/validation_deterministic/error.json",
+      "sha256": "ea76ff071b949dfeb56870a856264b9851e0626d6ea4c9db119214e2f060af42",
+      "bytes": 84
+    },
+    "efficient_validation_metal": {
+      "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/10_efficient_smr_polypgen_mps_v1/validation_metal/error.json",
+      "sha256": "ea76ff071b949dfeb56870a856264b9851e0626d6ea4c9db119214e2f060af42",
+      "bytes": 84
+    }
+  },
+  "optional_unavailable_artifacts": {
+    "manual_box_framewise_csv": "Synced manual-box CSV reads timed out, including an unrestricted read attempt. No manual-box score inferred from the folder name."
+  }
+}

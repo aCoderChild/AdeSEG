@@ -1,0 +1,137 @@
+{
+  "scope": "Four retrospectively selected labelled-present examples; saved masks re-scored and image/prediction hashes verified; no model inference.",
+  "color_legend": {
+    "reference": "green",
+    "prediction": "magenta"
+  },
+  "examples": [
+    {
+      "sequence": "seq12",
+      "ordinal": 126,
+      "source_filename": "EndoCV2021_seq12_504.jpg",
+      "selection": "Closest to median Lean Dice in the sequence; ties use earliest ordinal.",
+      "sam21_dice": 0.9503080082135523,
+      "lean_dice": 0.9533142779365728,
+      "sources": {
+        "image": {
+          "path": "/Users/maianhpham/Documents/AdeSEG/data/PolypGen2021_MultiCenterData_v3/sequenceData/positive/seq12/images_seq12/EndoCV2021_seq12_504.jpg",
+          "sha256": "8b1d8b10b1fea40c09eb891e95fc205cfd631aeaa1e42c0d9d9e3bb2ffcc4348"
+        },
+        "reference": {
+          "path": "/Users/maianhpham/Documents/AdeSEG/data/PolypGen2021_MultiCenterData_v3/sequenceData/positive/seq12/masks_seq12/EndoCV2021_seq12_504_mask.jpg",
+          "sha256": "451ab1d69b22a877d9b9f3de58d6c4f0ced563c89b5b90d7d12e22432fd57934"
+        },
+        "sam21_prediction": {
+          "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/contrast_refinement_v1/additional_author_comparator_v2_01_uxztj/full/seq12/native/000126.png",
+          "sha256": "f758c94aab1ff1385dacb04ee319a792d9543d92c106d9ba087a1e35d4b2fa07"
+        },
+        "lean_prediction": {
+          "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/contrast_refinement_v1/author_lean_automatic_mps_v1_dw8pj78c/full/seq12/000126.png",
+          "sha256": "b98abc308ca26ce2efdea2ae464bdcff345a33ceb3f2d5d39c3adb042d843c2e"
+        }
+      },
+      "geometry_hw": [
+        1024,
+        1280
+      ],
+      "configuration": "Primary released-architecture Lean-SAM2 versus SAM2.1 baseline; full source geometry."
+    },
+    {
+      "sequence": "seq8",
+      "ordinal": 43,
+      "source_filename": "3_endocv2021_positive_893.jpg",
+      "selection": "Largest paired Lean-minus-SAM2.1 Dice gain among present post-prompt frames of seq8.",
+      "sam21_dice": 0.0,
+      "lean_dice": 0.9900504254779612,
+      "sources": {
+        "image": {
+          "path": "/Users/maianhpham/Documents/AdeSEG/data/PolypGen2021_MultiCenterData_v3/sequenceData/positive/seq8/images_seq8/3_endocv2021_positive_893.jpg",
+          "sha256": "5b5614c94c38beb85db9d7983c5652eeb31b7615e95ff90cd303f07aaa3f9c4f"
+        },
+        "reference": {
+          "path": "/Users/maianhpham/Documents/AdeSEG/data/PolypGen2021_MultiCenterData_v3/sequenceData/positive/seq8/masks_seq8/3_endocv2021_positive_893_mask.jpg",
+          "sha256": "8d95dc366591c79d587f8e2fc9c53aa898ea068044c0ce002c438ee7e10b9173"
+        },
+        "sam21_prediction": {
+          "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/contrast_refinement_v1/additional_author_comparator_v2_01_uxztj/full/seq8/native/000043.png",
+          "sha256": "2be1e9dd6185138814e81310ff44b295f48d0cdacf110a2e005099207a311dd9"
+        },
+        "lean_prediction": {
+          "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/contrast_refinement_v1/author_lean_automatic_mps_v1_dw8pj78c/full/seq8/000043.png",
+          "sha256": "49f1beb5491416ccfea41dfc3a2a73bdfaebddb9592702fa9e00c6aab028ab12"
+        }
+      },
+      "geometry_hw": [
+        1080,
+        1920
+      ],
+      "configuration": "Primary released-architecture Lean-SAM2 versus SAM2.1 baseline; full source geometry."
+    },
+    {
+      "sequence": "seq11",
+      "ordinal": 69,
+      "source_filename": "EndoCV2021_seq11_Image_2196721.jpg",
+      "selection": "Closest to median Lean Dice in the sequence; ties use earliest ordinal.",
+      "sam21_dice": 0.09175859506133663,
+      "lean_dice": 0.09220087865726553,
+      "sources": {
+        "image": {
+          "path": "/Users/maianhpham/Documents/AdeSEG/data/PolypGen2021_MultiCenterData_v3/sequenceData/positive/seq11/images_seq11/EndoCV2021_seq11_Image_2196721.jpg",
+          "sha256": "8d745a7a24eef744b335557c1805cc3b5f16a9b0fefde1160bdb6ba3cbbd4dc9"
+        },
+        "reference": {
+          "path": "/Users/maianhpham/Documents/AdeSEG/data/PolypGen2021_MultiCenterData_v3/sequenceData/positive/seq11/masks_seq11/EndoCV2021_seq11_Image_2196721_mask.jpg",
+          "sha256": "79e079a6df05780bbfe651d38247c711d5e252abd4d9978835419a5d567f5046"
+        },
+        "sam21_prediction": {
+          "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/native_sam2_automatic_priority_v1/seq11_full_mps_attempt01/000069.png",
+          "sha256": "ab96063480d54874a11f1038245e99139250ee0bd6e651e9efb01fd3b9da2284"
+        },
+        "lean_prediction": {
+          "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/contrast_refinement_v1/author_lean_automatic_mps_v1_dw8pj78c/full/seq11/000069.png",
+          "sha256": "839c8f49d301aebe0dff117fe3cd8d1479525ee6ba64a455f6d7c3ed923ea5f0"
+        }
+      },
+      "geometry_hw": [
+        576,
+        720
+      ],
+      "configuration": "Primary released-architecture Lean-SAM2 versus SAM2.1 baseline; full source geometry."
+    },
+    {
+      "sequence": "seq23",
+      "ordinal": 39,
+      "source_filename": "seq8_C6_3120.jpg",
+      "selection": "Previously inspected difficult frame ordinal 39; retained as a diagnostic example.",
+      "sam21_dice": 0.0015502540694169323,
+      "lean_dice": 0.001381692573402418,
+      "sources": {
+        "image": {
+          "path": "/Users/maianhpham/Documents/AdeSEG/data/PolypGen2021_MultiCenterData_v3/sequenceData/positive/seq23/images_seq23/seq8_C6_3120.jpg",
+          "sha256": "7e8c734924a5de0ee357ca6f5797775e9b132d3df6bf5558fdfcced822bc6a30"
+        },
+        "reference": {
+          "path": "/Users/maianhpham/Documents/AdeSEG/data/PolypGen2021_MultiCenterData_v3/sequenceData/positive/seq23/masks_seq23/seq8_C6_3120_mask.jpg",
+          "sha256": "af0941c8b5dcafa5af538b1f4c76219aeee3f90ab1040126176d2fd9dd9800b1"
+        },
+        "sam21_prediction": {
+          "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/native_sam2_automatic_priority_v1/seq23_full_mps_attempt01/000039.png",
+          "sha256": "0a3e5b3910a42807d072a1115c288191a92f528bf6e8883e17567285df66ec35"
+        },
+        "lean_prediction": {
+          "path": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/contrast_refinement_v1/author_lean_automatic_mps_v1_dw8pj78c/full/seq23/000039.png",
+          "sha256": "0d959416da9580bda54d451e107460945425d8646fcb2562abf88ce188e5b74d"
+        }
+      },
+      "geometry_hw": [
+        720,
+        1280
+      ],
+      "configuration": "Primary released-architecture Lean-SAM2 versus SAM2.1 baseline; full source geometry."
+    }
+  ],
+  "figure_sha256": {
+    "qualitative_strong.png": "1834b127ef72d250ef4b2f86fe0db8c983916f96eec04b2bc7a67a1a7cf51090",
+    "qualitative_difficult.png": "2d1e34487d07ffa25f637d3e036c7aed0c474ca577c771bd4ef65b558ff8bbb0"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "format": "capg_ablation_evidence_v1",
+  "scope": "21 PolypGen sequences, excluding sequences 1 and 7",
+  "method": "CAPG + Lean-SAM2",
+  "prompt_policy": "yolo_first_capg_recovery",
+  "yolo_enabled": true,
+  "cafe_enabled": false,
+  "initialization_source_counts": {
+    "yolo": 20,
+    "capg": 1
+  },
+  "initialization_failures": 0,
+  "sequence_dice": 0.700601253132997,
+  "present_sequence_dice": 0.722023128991465,
+  "frame_weighted_dice": 0.6766659786635626,
+  "present_frame_weighted_dice": 0.7308431931688231,
+  "source": "/Users/maianhpham/Library/CloudStorage/GoogleDrive-phammaianh11102005@gmail.com/My Drive/AdeSEG/outputs/experiment/yolo_first_capg_recovery_20261219/sequence_results.json",
+  "source_sha256": "b3f0d6d69b27df0b8a4c76b67627a5249a2ecb1be5a770f5f4337c41331ac1f7"
+}
